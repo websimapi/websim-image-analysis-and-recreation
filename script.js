@@ -88,25 +88,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
     
-    // Separate screen capture and periodic capture functionality
-    startScreenCaptureBtn.addEventListener('click', async () => {
-        await initializeScreenCapture();
-    });
-    
-    startPeriodicCaptureBtn.addEventListener('click', () => {
-        if (startPeriodicCaptureBtn.classList.contains('btn-disabled')) return;
-        
-        startCapture();
-        startPeriodicCaptureBtn.classList.add('hidden');
-        stopPeriodicCaptureBtn.classList.remove('hidden');
-    });
-    
-    stopPeriodicCaptureBtn.addEventListener('click', () => {
-        stopCapture();
-        stopPeriodicCaptureBtn.classList.add('hidden');
-        startPeriodicCaptureBtn.classList.remove('hidden');
-    });
-    
     // Initialize screen capture (getting permissions and setting up preview)
     async function initializeScreenCapture() {
         try {
@@ -132,13 +113,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const defaultCropWidth = Math.min(400, streamDimensions.width);
             const defaultCropHeight = Math.min(300, streamDimensions.height);
             
-            if (!cropX.value || !cropY.value || !cropWidth.value || !cropHeight.value) {
-                // Center the crop region by default
-                cropX.value = Math.floor((streamDimensions.width - defaultCropWidth) / 2);
-                cropY.value = Math.floor((streamDimensions.height - defaultCropHeight) / 2);
-                cropWidth.value = defaultCropWidth;
-                cropHeight.value = defaultCropHeight;
-            }
+            // Center the crop region by default
+            cropX.value = Math.floor((streamDimensions.width - defaultCropWidth) / 2);
+            cropY.value = Math.floor((streamDimensions.height - defaultCropHeight) / 2);
+            cropWidth.value = defaultCropWidth;
+            cropHeight.value = defaultCropHeight;
             
             // Update current crop values from input fields
             currentCrop.x = parseInt(cropX.value) || 0;
@@ -160,22 +139,25 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             
             // Add a real-time cropped preview
-            cropPreviewImg = document.createElement('img');
-            cropPreviewImg.className = 'crop-preview-cropped';
-            cropPreviewImg.style.maxWidth = '100%';
-            cropPreviewImg.style.maxHeight = '200px';
-            cropPreviewImg.style.border = '1px solid #ccc';
-            cropPreviewImg.style.margin = '15px 0';
-            cropPreviewImg.alt = 'Cropped Region Preview';
-            
-            // Create label for the cropped preview
-            const cropPreviewLabel = document.createElement('h4');
-            cropPreviewLabel.textContent = 'Cropped Region Preview';
-            
-            // Add to crop preview container
-            if (document.getElementById('cropSettings')) {
-                document.getElementById('cropSettings').appendChild(cropPreviewLabel);
-                document.getElementById('cropSettings').appendChild(cropPreviewImg);
+            if (!cropPreviewImg) {
+                cropPreviewImg = document.createElement('img');
+                cropPreviewImg.className = 'crop-preview-cropped';
+                cropPreviewImg.style.maxWidth = '100%';
+                cropPreviewImg.style.maxHeight = '200px';
+                cropPreviewImg.style.border = '1px solid #ccc';
+                cropPreviewImg.style.margin = '15px 0';
+                cropPreviewImg.alt = 'Cropped Region Preview';
+                
+                // Create label for the cropped preview
+                const cropPreviewLabel = document.createElement('h4');
+                cropPreviewLabel.className = 'crop-preview-label';
+                cropPreviewLabel.textContent = 'Cropped Region Preview';
+                
+                // Add to crop preview container
+                if (document.getElementById('cropSettings')) {
+                    document.getElementById('cropSettings').appendChild(cropPreviewLabel);
+                    document.getElementById('cropSettings').appendChild(cropPreviewImg);
+                }
             }
             
             // Update UI
@@ -190,10 +172,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 cropPreviewContainer.classList.remove('hidden');
                 
                 // Ensure crop overlay is visible and positioned correctly
-                setTimeout(() => {
-                    updateCropOverlayPosition();
-                    updateCroppedRegionPreview();
-                }, 300); // Small delay to ensure image is loaded
+                updateCropOverlayPosition();
+                updateCroppedRegionPreview();
             }
             
             // Enable the start capture button
@@ -209,6 +189,509 @@ document.addEventListener('DOMContentLoaded', () => {
             recorderStatus.textContent = "Error: " + error.message;
         }
     }
+    
+    // Update input fields when crop changes via drag
+    function updateCropInputs() {
+        cropX.value = Math.round(currentCrop.x);
+        cropY.value = Math.round(currentCrop.y);
+        cropWidth.value = Math.round(currentCrop.width);
+        cropHeight.value = Math.round(currentCrop.height);
+    }
+    
+    // Improved full screen preview update with more reliable timing
+    function updateFullScreenPreview(updateCropped = false) {
+        if (!mediaStream || !videoElement) return;
+        
+        const canvas = document.createElement('canvas');
+        canvas.width = streamDimensions.width;
+        canvas.height = streamDimensions.height;
+        const ctx = canvas.getContext('2d');
+        
+        try {
+            ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+            const newImageUrl = canvas.toDataURL('image/png');
+            fullScreenPreview.src = newImageUrl;
+            
+            // Also update the cropped region preview if requested
+            if (updateCropped && isCropEnabled) {
+                updateCroppedRegionPreview();
+            }
+        } catch (err) {
+            console.error("Error drawing to canvas:", err);
+        }
+        
+        // Update crop overlay when image loads to ensure correct positioning
+        fullScreenPreview.onload = () => {
+            updateCropOverlayPosition();
+            // Also update cropped preview to keep them in sync
+            if (isCropEnabled) {
+                updateCroppedRegionPreview();
+            }
+        };
+        
+        if (mediaStream) {
+            // Update less frequently to reduce CPU usage
+            const now = Date.now();
+            if (now - lastCaptureTime > 250 || updateCropped) { // Update at most every 250ms
+                if (isCropEnabled) {
+                    updateCroppedRegionPreview();
+                }
+                lastCaptureTime = now;
+            }
+            
+            // Use requestAnimationFrame for smoother updates
+            requestAnimationFrame(() => {
+                if (mediaStream) {
+                    updateFullScreenPreview();
+                }
+            });
+        }
+    }
+    
+    // Completely rewritten crop overlay positioning function for better accuracy
+    function updateCropOverlayPosition() {
+        if (!cropOverlay || !fullScreenPreview || !fullScreenPreview.complete) return;
+        
+        // Get the current crop values
+        currentCrop.x = parseInt(cropX.value) || 0;
+        currentCrop.y = parseInt(cropY.value) || 0;
+        currentCrop.width = parseInt(cropWidth.value) || 400;
+        currentCrop.height = parseInt(cropHeight.value) || 300;
+        
+        // Constrain crop region to prevent negative values or exceeding stream dimensions
+        currentCrop.x = Math.max(0, Math.min(currentCrop.x, streamDimensions.width - 50));
+        currentCrop.y = Math.max(0, Math.min(currentCrop.y, streamDimensions.height - 50));
+        currentCrop.width = Math.max(50, Math.min(currentCrop.width, streamDimensions.width - currentCrop.x));
+        currentCrop.height = Math.max(50, Math.min(currentCrop.height, streamDimensions.height - currentCrop.y));
+        
+        // Get the actual displayed size of the preview image
+        const previewRect = fullScreenPreview.getBoundingClientRect();
+        const displayedWidth = previewRect.width;
+        const displayedHeight = previewRect.height;
+        
+        // Calculate proper scale factors (accounting for aspect ratio)
+        const scaleX = displayedWidth / streamDimensions.width;
+        const scaleY = displayedHeight / streamDimensions.height;
+        
+        // Apply position to overlay with calculated scale factors
+        cropOverlay.style.left = `${currentCrop.x * scaleX}px`;
+        cropOverlay.style.top = `${currentCrop.y * scaleY}px`;
+        cropOverlay.style.width = `${currentCrop.width * scaleX}px`;
+        cropOverlay.style.height = `${currentCrop.height * scaleY}px`;
+        
+        // Update the input fields to reflect any constraints applied
+        updateCropInputs();
+    }
+    
+    // Simplified crop preview update
+    function updateCropPreview() {
+        if (!mediaStream || !isCropEnabled) return;
+        updateCropOverlayPosition();
+        updateCroppedRegionPreview();
+    }
+    
+    // Completely rewritten cropped region preview function for better accuracy
+    function updateCroppedRegionPreview() {
+        if (!videoElement || !isCropEnabled || !cropPreviewImg) return;
+        
+        // Get current crop coordinates directly from input fields for consistency
+        const x = parseInt(cropX.value) || 0;
+        const y = parseInt(cropY.value) || 0;
+        const width = parseInt(cropWidth.value) || 400;
+        const height = parseInt(cropHeight.value) || 300;
+        
+        // Create a canvas that matches the exact crop dimensions
+        const cropCanvas = document.createElement('canvas');
+        cropCanvas.width = width;
+        cropCanvas.height = height;
+        const ctx = cropCanvas.getContext('2d');
+        
+        try {
+            // Draw only the cropped region to the canvas
+            ctx.drawImage(
+                videoElement,
+                x, y, width, height,     // Source coordinates and dimensions
+                0, 0, width, height      // Destination coordinates and dimensions
+            );
+            
+            // Update the preview image with the new cropped data
+            cropPreviewImg.src = cropCanvas.toDataURL('image/png');
+        } catch (err) {
+            console.error("Error creating crop preview:", err);
+            // Show error placeholder
+            cropPreviewImg.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgZmlsbD0iI2YwZjBmMCIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LWZhbWlseT0iQXJpYWwiIGZvbnQtc2l6ZT0iMTQiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGFsaWdubWVudC1iYXNlbGluZT0ibWlkZGxlIiBmaWxsPSIjNjY2Ij5FcnJvciAtIEludmFsaWQgQ3JvcDwvdGV4dD48L3N2Zz4=';
+        }
+    }
+    
+    // Update input fields when they change manually
+    [cropX, cropY, cropWidth, cropHeight].forEach(input => {
+        input.addEventListener('input', () => {
+            // Validate input values to prevent errors
+            let val = parseInt(input.value);
+            if (isNaN(val)) {
+                val = input.id === 'cropWidth' || input.id === 'cropHeight' ? 100 : 0;
+                input.value = val;
+            }
+            
+            // Update the visual components
+            updateCropOverlayPosition();
+            updateCroppedRegionPreview();
+        });
+    });
+    
+    // Improved drag handling with better coordinate mapping
+    function onDrag(e) {
+        if (!isDragging) return;
+        
+        // Prevent text selection during drag
+        e.preventDefault();
+        
+        // Get the actual displayed dimensions of the preview image
+        const previewRect = fullScreenPreview.getBoundingClientRect();
+        const displayedWidth = previewRect.width;
+        const displayedHeight = previewRect.height;
+        
+        // Calculate scale factors based on the actual displayed dimensions
+        const scaleX = streamDimensions.width / displayedWidth;
+        const scaleY = streamDimensions.height / displayedHeight;
+        
+        // Calculate how far we've moved in screen pixels
+        const deltaX = e.clientX - startX;
+        const deltaY = e.clientY - startY;
+        
+        // Convert to original coordinates (accounting for scale)
+        const realDeltaX = deltaX * scaleX;
+        const realDeltaY = deltaY * scaleY;
+        
+        // Update starting point for next move event
+        startX = e.clientX;
+        startY = e.clientY;
+        
+        // Calculate new position
+        let newX = currentCrop.x + realDeltaX;
+        let newY = currentCrop.y + realDeltaY;
+        
+        // Constrain within the bounds of the stream
+        newX = Math.max(0, Math.min(newX, streamDimensions.width - currentCrop.width));
+        newY = Math.max(0, Math.min(newY, streamDimensions.height - currentCrop.height));
+        
+        // Update crop coordinates
+        currentCrop.x = newX;
+        currentCrop.y = newY;
+        
+        // Update UI
+        updateCropInputs();
+        updateCropOverlayPosition();
+        updateCroppedRegionPreview();
+    }
+    
+    // Improved resize handling with better coordinate mapping
+    function onResize(e) {
+        if (!isResizing) return;
+        
+        // Prevent text selection during resize
+        e.preventDefault();
+        
+        // Get the actual displayed dimensions of the preview image
+        const previewRect = fullScreenPreview.getBoundingClientRect();
+        const displayedWidth = previewRect.width;
+        const displayedHeight = previewRect.height;
+        
+        // Calculate scale factors based on the actual displayed dimensions
+        const scaleX = streamDimensions.width / displayedWidth;
+        const scaleY = streamDimensions.height / displayedHeight;
+        
+        // Calculate how far we've moved in screen pixels
+        const deltaX = e.clientX - startX;
+        const deltaY = e.clientY - startY;
+        
+        // Convert to original coordinates (accounting for scale)
+        const realDeltaX = deltaX * scaleX;
+        const realDeltaY = deltaY * scaleY;
+        
+        // Update starting point for next move event
+        startX = e.clientX;
+        startY = e.clientY;
+        
+        // Store original values to check for constraints
+        const originalX = currentCrop.x;
+        const originalY = currentCrop.y;
+        const originalWidth = currentCrop.width;
+        const originalHeight = currentCrop.height;
+        
+        // Update crop dimensions based on which handle is being dragged
+        switch (currentHandle) {
+            case 'tl': // top-left
+                currentCrop.x += realDeltaX;
+                currentCrop.y += realDeltaY;
+                currentCrop.width -= realDeltaX;
+                currentCrop.height -= realDeltaY;
+                break;
+            case 'tr': // top-right
+                currentCrop.y += realDeltaY;
+                currentCrop.width += realDeltaX;
+                currentCrop.height -= realDeltaY;
+                break;
+            case 'bl': // bottom-left
+                currentCrop.x += realDeltaX;
+                currentCrop.width -= realDeltaX;
+                currentCrop.height += realDeltaY;
+                break;
+            case 'br': // bottom-right
+                currentCrop.width += realDeltaX;
+                currentCrop.height += realDeltaY;
+                break;
+            case 'tc': // top-center
+                currentCrop.y += realDeltaY;
+                currentCrop.height -= realDeltaY;
+                break;
+            case 'rc': // right-center
+                currentCrop.width += realDeltaX;
+                break;
+            case 'bc': // bottom-center
+                currentCrop.height += realDeltaY;
+                break;
+            case 'lc': // left-center
+                currentCrop.x += realDeltaX;
+                currentCrop.width -= realDeltaX;
+                break;
+        }
+        
+        // Enforce minimum dimensions (50px)
+        const MIN_DIMENSION = 50;
+        
+        if (currentCrop.width < MIN_DIMENSION) {
+            // Adjust width and x position based on which handle was used
+            if (['tl', 'bl', 'lc'].includes(currentHandle)) {
+                currentCrop.x = originalX + (originalWidth - MIN_DIMENSION);
+            }
+            currentCrop.width = MIN_DIMENSION;
+        }
+        
+        if (currentCrop.height < MIN_DIMENSION) {
+            // Adjust height and y position based on which handle was used
+            if (['tl', 'tr', 'tc'].includes(currentHandle)) {
+                currentCrop.y = originalY + (originalHeight - MIN_DIMENSION);
+            }
+            currentCrop.height = MIN_DIMENSION;
+        }
+        
+        // Constrain within stream bounds
+        if (currentCrop.x < 0) {
+            if (['tl', 'bl', 'lc'].includes(currentHandle)) {
+                currentCrop.width += currentCrop.x; // Reduce width by how much we're out of bounds
+            }
+            currentCrop.x = 0;
+        }
+        
+        if (currentCrop.y < 0) {
+            if (['tl', 'tr', 'tc'].includes(currentHandle)) {
+                currentCrop.height += currentCrop.y; // Reduce height by how much we're out of bounds
+            }
+            currentCrop.y = 0;
+        }
+        
+        // Prevent exceeding right edge
+        if (currentCrop.x + currentCrop.width > streamDimensions.width) {
+            if (['tr', 'br', 'rc'].includes(currentHandle)) {
+                currentCrop.width = streamDimensions.width - currentCrop.x;
+            } else {
+                // For left handles, adjust x and maintain width if possible
+                const maxX = streamDimensions.width - MIN_DIMENSION;
+                currentCrop.x = Math.min(maxX, currentCrop.x);
+                currentCrop.width = Math.min(streamDimensions.width - currentCrop.x, currentCrop.width);
+            }
+        }
+        
+        // Prevent exceeding bottom edge
+        if (currentCrop.y + currentCrop.height > streamDimensions.height) {
+            if (['bl', 'br', 'bc'].includes(currentHandle)) {
+                currentCrop.height = streamDimensions.height - currentCrop.y;
+            } else {
+                // For top handles, adjust y and maintain height if possible
+                const maxY = streamDimensions.height - MIN_DIMENSION;
+                currentCrop.y = Math.min(maxY, currentCrop.y);
+                currentCrop.height = Math.min(streamDimensions.height - currentCrop.y, currentCrop.height);
+            }
+        }
+        
+        // Update UI
+        updateCropInputs();
+        updateCropOverlayPosition();
+        
+        // Real-time update of the cropped region preview
+        updateCroppedRegionPreview();
+    }
+    
+    // Make crop overlay draggable with better event handling
+    cropArea.addEventListener('mousedown', startDrag);
+    
+    // Add touch support for mobile devices
+    cropArea.addEventListener('touchstart', handleTouchStart);
+    
+    // Make crop handles for resizing with better event handling
+    cropHandles.forEach(handle => {
+        handle.addEventListener('mousedown', startResize);
+        handle.addEventListener('touchstart', handleTouchStartResize);
+    });
+    
+    // Add touch event handler for drag
+    function handleTouchStart(e) {
+        if (!isCropEnabled) return;
+        e.preventDefault(); // Prevent scrolling
+        
+        const touch = e.touches[0];
+        
+        isDragging = true;
+        isResizing = false;
+        
+        // Remember where we started
+        startX = touch.clientX;
+        startY = touch.clientY;
+        
+        // Add document-level event listeners
+        document.addEventListener('touchmove', handleTouchMove);
+        document.addEventListener('touchend', handleTouchEnd);
+    }
+    
+    // Add touch event handler for resize
+    function handleTouchStartResize(e) {
+        if (!isCropEnabled) return;
+        e.preventDefault(); // Prevent scrolling
+        
+        const touch = e.touches[0];
+        
+        isResizing = true;
+        isDragging = false;
+        
+        // Get which handle is being used
+        currentHandle = e.target.getAttribute('data-handle');
+        
+        // Remember where we started
+        startX = touch.clientX;
+        startY = touch.clientY;
+        
+        // Add document-level event listeners
+        document.addEventListener('touchmove', handleTouchMove);
+        document.addEventListener('touchend', handleTouchEnd);
+    }
+    
+    // Handle touch move for both drag and resize
+    function handleTouchMove(e) {
+        if (!isDragging && !isResizing) return;
+        e.preventDefault(); // Prevent scrolling
+        
+        const touch = e.touches[0];
+        
+        if (isDragging) {
+            // Create a simulated mouse event for the drag handler
+            const simulatedEvent = {
+                clientX: touch.clientX,
+                clientY: touch.clientY,
+                preventDefault: () => {}
+            };
+            onDrag(simulatedEvent);
+        } else if (isResizing) {
+            // Create a simulated mouse event for the resize handler
+            const simulatedEvent = {
+                clientX: touch.clientX,
+                clientY: touch.clientY,
+                preventDefault: () => {}
+            };
+            onResize(simulatedEvent);
+        }
+    }
+    
+    // Handle touch end for both drag and resize
+    function handleTouchEnd() {
+        if (isDragging) {
+            stopDrag();
+        } else if (isResizing) {
+            stopResize();
+        }
+        
+        document.removeEventListener('touchmove', handleTouchMove);
+        document.removeEventListener('touchend', handleTouchEnd);
+    }
+    
+    function startDrag(e) {
+        if (!isCropEnabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        
+        isDragging = true;
+        isResizing = false;
+        
+        // Remember where we started
+        startX = e.clientX;
+        startY = e.clientY;
+        
+        // Add document-level event listeners
+        document.addEventListener('mousemove', onDrag);
+        document.addEventListener('mouseup', stopDrag);
+    }
+    
+    function startResize(e) {
+        if (!isCropEnabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        
+        isResizing = true;
+        isDragging = false;
+        
+        // Get which handle is being used
+        currentHandle = e.target.getAttribute('data-handle');
+        
+        // Remember where we started
+        startX = e.clientX;
+        startY = e.clientY;
+        
+        // Add document-level event listeners
+        document.addEventListener('mousemove', onResize);
+        document.addEventListener('mouseup', stopResize);
+    }
+    
+    function stopDrag() {
+        if (!isDragging) return;
+        
+        isDragging = false;
+        document.removeEventListener('mousemove', onDrag);
+        document.removeEventListener('mouseup', stopDrag);
+        
+        // Final update of the crop preview
+        updateCroppedRegionPreview();
+    }
+    
+    function stopResize() {
+        if (!isResizing) return;
+        
+        isResizing = false;
+        currentHandle = null;
+        document.removeEventListener('mousemove', onResize);
+        document.removeEventListener('mouseup', stopResize);
+        
+        // Final update of the crop preview
+        updateCroppedRegionPreview();
+    }
+    
+    // Separate screen capture and periodic capture functionality
+    startScreenCaptureBtn.addEventListener('click', async () => {
+        await initializeScreenCapture();
+    });
+    
+    startPeriodicCaptureBtn.addEventListener('click', () => {
+        if (startPeriodicCaptureBtn.classList.contains('btn-disabled')) return;
+        
+        startCapture();
+        startPeriodicCaptureBtn.classList.add('hidden');
+        stopPeriodicCaptureBtn.classList.remove('hidden');
+    });
+    
+    stopPeriodicCaptureBtn.addEventListener('click', () => {
+        stopCapture();
+        stopPeriodicCaptureBtn.classList.add('hidden');
+        startPeriodicCaptureBtn.classList.remove('hidden');
+    });
     
     // Start periodic capture
     function startCapture() {
@@ -270,515 +753,7 @@ document.addEventListener('DOMContentLoaded', () => {
         recorderStatus.textContent = 'Screen capture ended.';
     }
     
-    // Update input fields when crop changes via drag
-    function updateCropInputs() {
-        cropX.value = Math.round(currentCrop.x);
-        cropY.value = Math.round(currentCrop.y);
-        cropWidth.value = Math.round(currentCrop.width);
-        cropHeight.value = Math.round(currentCrop.height);
-    }
-    
-    // Improved crop preview logic
-    function updateFullScreenPreview(updateCropped = false) {
-        if (!mediaStream || !videoElement) return;
-        
-        const canvas = document.createElement('canvas');
-        canvas.width = streamDimensions.width;
-        canvas.height = streamDimensions.height;
-        const ctx = canvas.getContext('2d');
-        
-        try {
-            ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
-            fullScreenPreview.src = canvas.toDataURL('image/png');
-            
-            // Also update the cropped region preview if requested
-            if (updateCropped && isCropEnabled) {
-                updateCroppedRegionPreview();
-            }
-        } catch (err) {
-            console.error("Error drawing to canvas:", err);
-        }
-        
-        fullScreenPreview.onload = () => {
-            updateCropOverlayPosition();
-        };
-        
-        if (mediaStream) {
-            // Update less frequently to reduce CPU usage
-            const now = Date.now();
-            if (now - lastCaptureTime > 250 || updateCropped) { // Update at most every 250ms
-                updateCroppedRegionPreview();
-                lastCaptureTime = now;
-            }
-            
-            setTimeout(() => updateFullScreenPreview(), 100); // Update the full preview more frequently
-        }
-    }
-    
-    // Fixed scale factor calculation and crop overlay positioning
-    function updateCropOverlayPosition() {
-        if (!cropOverlay || !fullScreenPreview) return;
-        
-        // Get values from fields or use defaults
-        currentCrop.x = parseInt(cropX.value) || 0;
-        currentCrop.y = parseInt(cropY.value) || 0;
-        currentCrop.width = parseInt(cropWidth.value) || 400;
-        currentCrop.height = parseInt(cropHeight.value) || 300;
-        
-        // Wait for the image to be loaded before calculating dimensions
-        if (!fullScreenPreview.complete || fullScreenPreview.naturalWidth === 0) {
-            fullScreenPreview.onload = updateCropOverlayPosition;
-            return;
-        }
-        
-        // Get the actual displayed dimensions of the preview image
-        const previewRect = fullScreenPreview.getBoundingClientRect();
-        const displayedWidth = previewRect.width;
-        const displayedHeight = previewRect.height;
-        
-        // Calculate scale factors based on the actual displayed dimensions
-        const scaleX = displayedWidth / streamDimensions.width;
-        const scaleY = displayedHeight / streamDimensions.height;
-        
-        // Apply to overlay - scaled to fit preview
-        cropOverlay.style.left = `${currentCrop.x * scaleX}px`;
-        cropOverlay.style.top = `${currentCrop.y * scaleY}px`;
-        cropOverlay.style.width = `${currentCrop.width * scaleX}px`;
-        cropOverlay.style.height = `${currentCrop.height * scaleY}px`;
-    }
-    
-    // Update crop preview
-    function updateCropPreview() {
-        if (!mediaStream || !isCropEnabled) return;
-        updateCropOverlayPosition();
-    }
-    
-    // Create a new function to update just the cropped region preview
-    function updateCroppedRegionPreview() {
-        if (!videoElement || !isCropEnabled || !cropPreviewImg) return;
-        
-        // Get current crop values directly
-        const x = parseInt(cropX.value) || 0;
-        const y = parseInt(cropY.value) || 0;
-        const width = parseInt(cropWidth.value) || 400;
-        const height = parseInt(cropHeight.value) || 300;
-        
-        // Create a canvas for the cropped region
-        const cropCanvas = document.createElement('canvas');
-        cropCanvas.width = width;
-        cropCanvas.height = height;
-        const ctx = cropCanvas.getContext('2d');
-        
-        try {
-            // Draw only the cropped region from the video to the canvas
-            ctx.drawImage(
-                videoElement,
-                x, y, width, height,     // Source coordinates and dimensions (from the video)
-                0, 0, width, height      // Destination coordinates and dimensions (on our canvas)
-            );
-            cropPreviewImg.src = cropCanvas.toDataURL('image/png');
-        } catch (err) {
-            console.error("Error creating crop preview:", err);
-            cropPreviewImg.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgZmlsbD0iI2YwZjBmMCIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LWZhbWlseT0iQXJpYWwiIGZvbnQtc2l6ZT0iMTQiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGFsaWdubWVudC1iYXNlbGluZT0ibWlkZGxlIiBmaWxsPSIjNjY2Ij5FcnJvcjwvdGV4dD48L3N2Zz4=';
-        }
-    }
-    
-    // Update input fields when they change manually
-    [cropX, cropY, cropWidth, cropHeight].forEach(input => {
-        input.addEventListener('input', () => {
-            updateCropOverlayPosition();
-            updateCroppedRegionPreview();
-        });
-    });
-    
-    // Improved drag handling
-    function onDrag(e) {
-        if (!isDragging) return;
-        
-        // Get the actual displayed dimensions of the preview image
-        const previewRect = fullScreenPreview.getBoundingClientRect();
-        const displayedWidth = previewRect.width;
-        const displayedHeight = previewRect.height;
-        
-        // Calculate scale factors based on the actual displayed dimensions
-        const scaleX = displayedWidth / streamDimensions.width;
-        const scaleY = displayedHeight / streamDimensions.height;
-        
-        // Calculate how far we've moved in screen pixels
-        const deltaX = e.clientX - startX;
-        const deltaY = e.clientY - startY;
-        
-        // Convert to original coordinates (accounting for scale)
-        const realDeltaX = deltaX / scaleX;
-        const realDeltaY = deltaY / scaleY;
-        
-        // Update starting point for next move event
-        startX = e.clientX;
-        startY = e.clientY;
-        
-        // Update crop coordinates
-        currentCrop.x = Math.max(0, Math.min(currentCrop.x + realDeltaX, streamDimensions.width - currentCrop.width));
-        currentCrop.y = Math.max(0, Math.min(currentCrop.y + realDeltaY, streamDimensions.height - currentCrop.height));
-        
-        // Update UI
-        updateCropInputs();
-        updateCropOverlayPosition();
-        
-        // Update the cropped region preview in real-time
-        updateCroppedRegionPreview();
-    }
-    
-    // Improved resize handling
-    function onResize(e) {
-        if (!isResizing) return;
-        
-        // Get the actual displayed dimensions of the preview image
-        const previewRect = fullScreenPreview.getBoundingClientRect();
-        const displayedWidth = previewRect.width;
-        const displayedHeight = previewRect.height;
-        
-        // Calculate scale factors based on the actual displayed dimensions
-        const scaleX = displayedWidth / streamDimensions.width;
-        const scaleY = displayedHeight / streamDimensions.height;
-        
-        // Calculate how far we've moved in screen pixels
-        const deltaX = e.clientX - startX;
-        const deltaY = e.clientY - startY;
-        
-        // Convert to original coordinates (accounting for scale)
-        const realDeltaX = deltaX / scaleX;
-        const realDeltaY = deltaY / scaleY;
-        
-        // Update starting point for next move event
-        startX = e.clientX;
-        startY = e.clientY;
-        
-        // Store original values to check for constraints
-        const originalX = currentCrop.x;
-        const originalY = currentCrop.y;
-        const originalWidth = currentCrop.width;
-        const originalHeight = currentCrop.height;
-        
-        // Update crop dimensions based on which handle is being dragged
-        switch (currentHandle) {
-            case 'tl': // top-left
-                currentCrop.x += realDeltaX;
-                currentCrop.y += realDeltaY;
-                currentCrop.width -= realDeltaX;
-                currentCrop.height -= realDeltaY;
-                break;
-            case 'tr': // top-right
-                currentCrop.y += realDeltaY;
-                currentCrop.width += realDeltaX;
-                currentCrop.height -= realDeltaY;
-                break;
-            case 'bl': // bottom-left
-                currentCrop.x += realDeltaX;
-                currentCrop.width -= realDeltaX;
-                currentCrop.height += realDeltaY;
-                break;
-            case 'br': // bottom-right
-                currentCrop.width += realDeltaX;
-                currentCrop.height += realDeltaY;
-                break;
-            case 'tc': // top-center
-                currentCrop.y += realDeltaY;
-                currentCrop.height -= realDeltaY;
-                break;
-            case 'rc': // right-center
-                currentCrop.width += realDeltaX;
-                break;
-            case 'bc': // bottom-center
-                currentCrop.height += realDeltaY;
-                break;
-            case 'lc': // left-center
-                currentCrop.x += realDeltaX;
-                currentCrop.width -= realDeltaX;
-                break;
-        }
-        
-        // Enforce minimum dimensions
-        if (currentCrop.width < 50) {
-            currentCrop.width = 50;
-            // Restore x position if minimum width is hit
-            if (['tl', 'bl', 'lc'].includes(currentHandle)) {
-                currentCrop.x = originalX + (originalWidth - 50);
-            }
-        }
-        
-        if (currentCrop.height < 50) {
-            currentCrop.height = 50;
-            // Restore y position if minimum height is hit
-            if (['tl', 'tr', 'tc'].includes(currentHandle)) {
-                currentCrop.y = originalY + (originalHeight - 50);
-            }
-        }
-        
-        // Constrain within screen bounds
-        if (currentCrop.x < 0) {
-            // Adjust width if left edge goes out of bounds
-            if (['tl', 'bl', 'lc'].includes(currentHandle)) {
-                currentCrop.width = originalWidth + originalX;
-            }
-            currentCrop.x = 0;
-        }
-        
-        if (currentCrop.y < 0) {
-            // Adjust height if top edge goes out of bounds
-            if (['tl', 'tr', 'tc'].includes(currentHandle)) {
-                currentCrop.height = originalHeight + originalY;
-            }
-            currentCrop.y = 0;
-        }
-        
-        if (currentCrop.x + currentCrop.width > streamDimensions.width) {
-            if (['tr', 'br', 'rc'].includes(currentHandle)) {
-                currentCrop.width = streamDimensions.width - currentCrop.x;
-            } else {
-                // Ensure we don't push the left edge beyond the left bound
-                const newX = streamDimensions.width - currentCrop.width;
-                if (newX >= 0) {
-                    currentCrop.x = newX;
-                } else {
-                    // If that's not possible, adjust width to fit
-                    currentCrop.x = 0;
-                    currentCrop.width = streamDimensions.width;
-                }
-            }
-        }
-        
-        if (currentCrop.y + currentCrop.height > streamDimensions.height) {
-            if (['bl', 'br', 'bc'].includes(currentHandle)) {
-                currentCrop.height = streamDimensions.height - currentCrop.y;
-            } else {
-                // Ensure we don't push the top edge beyond the top bound
-                const newY = streamDimensions.height - currentCrop.height;
-                if (newY >= 0) {
-                    currentCrop.y = newY;
-                } else {
-                    // If that's not possible, adjust height to fit
-                    currentCrop.y = 0;
-                    currentCrop.height = streamDimensions.height;
-                }
-            }
-        }
-        
-        // Update UI
-        updateCropInputs();
-        updateCropOverlayPosition();
-        
-        // Update the cropped region preview in real-time
-        updateCroppedRegionPreview();
-    }
-    
-    // Make crop overlay draggable
-    cropArea.addEventListener('mousedown', startDrag);
-    
-    // Make crop handles for resizing
-    cropHandles.forEach(handle => {
-        handle.addEventListener('mousedown', startResize);
-    });
-    
-    function startDrag(e) {
-        if (!isCropEnabled) return;
-        e.preventDefault();
-        e.stopPropagation();
-        
-        isDragging = true;
-        isResizing = false;
-        
-        // Remember where we started
-        startX = e.clientX;
-        startY = e.clientY;
-        
-        // Add document-level event listeners
-        document.addEventListener('mousemove', onDrag);
-        document.addEventListener('mouseup', stopDrag);
-    }
-    
-    function startResize(e) {
-        if (!isCropEnabled) return;
-        e.preventDefault();
-        e.stopPropagation();
-        
-        isResizing = true;
-        isDragging = false;
-        
-        // Get which handle is being used
-        currentHandle = e.target.getAttribute('data-handle');
-        
-        // Remember where we started
-        startX = e.clientX;
-        startY = e.clientY;
-        
-        // Add document-level event listeners
-        document.addEventListener('mousemove', onResize);
-        document.addEventListener('mouseup', stopResize);
-    }
-    
-    function stopDrag() {
-        isDragging = false;
-        document.removeEventListener('mousemove', onDrag);
-        document.removeEventListener('mouseup', stopDrag);
-    }
-    
-    function stopResize() {
-        isResizing = false;
-        currentHandle = null;
-        document.removeEventListener('mousemove', onResize);
-        document.removeEventListener('mouseup', stopResize);
-    }
-    
-    // Set up event listeners for view toggle buttons
-    viewAllSimpleBtn.addEventListener('click', () => {
-        setViewMode('simple');
-        viewAllSimpleBtn.classList.add('active');
-        viewAllDetailedBtn.classList.remove('active');
-    });
-    
-    viewAllDetailedBtn.addEventListener('click', () => {
-        setViewMode('detailed');
-        viewAllDetailedBtn.classList.add('active');
-        viewAllSimpleBtn.classList.remove('active');
-    });
-    
-    // Function to set view mode for all captures
-    function setViewMode(mode) {
-        currentViewMode = mode;
-        document.querySelectorAll('.capture-item').forEach(item => {
-            const headerEl = item.querySelector('.capture-header');
-            const contentEl = item.querySelector('.capture-content');
-            const analysisEl = item.querySelector('.analysis-section');
-            
-            if (mode === 'simple') {
-                // In simple mode, show just the header and images, hide analysis
-                if (analysisEl) analysisEl.classList.add('hidden');
-                
-                // Make sure the content is visible
-                contentEl.style.display = 'block';
-                
-                // Update any individual toggle buttons
-                const toggleBtns = item.querySelectorAll('.item-view-toggle');
-                toggleBtns.forEach(btn => {
-                    if (btn.dataset.view === 'simple') {
-                        btn.classList.add('active');
-                    } else {
-                        btn.classList.remove('active');
-                    }
-                });
-            } else {
-                // In detailed mode, show everything
-                if (analysisEl) analysisEl.classList.remove('hidden');
-                
-                // Update any individual toggle buttons
-                const toggleBtns = item.querySelectorAll('.item-view-toggle');
-                toggleBtns.forEach(btn => {
-                    if (btn.dataset.view === 'detailed') {
-                        btn.classList.add('active');
-                    } else {
-                        btn.classList.remove('active');
-                    }
-                });
-            }
-        });
-    }
-    
-    // Image modal functions
-    function openModal(imgSrc, caption) {
-        modalImage.src = imgSrc;
-        modalCaption.textContent = caption || '';
-        imageModal.style.display = 'flex';
-    }
-    
-    function closeModal() {
-        imageModal.style.display = 'none';
-    }
-    
-    // Close modal when clicking the X
-    modalClose.addEventListener('click', closeModal);
-    
-    // Close modal when clicking outside the image
-    imageModal.addEventListener('click', (e) => {
-        if (e.target === imageModal) {
-            closeModal();
-        }
-    });
-    
-    // Set up click listeners for all zoomable images
-    document.addEventListener('click', (e) => {
-        if (e.target.classList.contains('zoomable-image')) {
-            const caption = e.target.alt || 'Image';
-            openModal(e.target.src, caption);
-        }
-    });
-    
-    // Tab navigation
-    const tabs = document.querySelectorAll('.tab');
-    const tabContents = document.querySelectorAll('.tab-content');
-    
-    tabs.forEach(tab => {
-        tab.addEventListener('click', () => {
-            const tabId = tab.getAttribute('data-tab');
-            
-            // Update active tab
-            tabs.forEach(t => t.classList.remove('active'));
-            tab.classList.add('active');
-            
-            // Show corresponding content
-            tabContents.forEach(content => content.classList.remove('active'));
-            document.getElementById(`${tabId}Tab`).classList.add('active');
-        });
-    });
-
-    // Original image upload functionality
-    uploadBtn.addEventListener('click', () => {
-        imageUpload.click();
-    });
-
-    imageUpload.addEventListener('change', async (event) => {
-        if (event.target.files && event.target.files[0]) {
-            const file = event.target.files[0];
-            
-            // Show loading indicator
-            loadingIndicator.classList.remove('hidden');
-            statusElement.textContent = "Uploading image...";
-            resultsContainer.classList.add('hidden');
-            
-            // Read the image file and convert to data URL
-            const reader = new FileReader();
-            reader.onload = async (e) => {
-                const imageDataUrl = e.target.result;
-                originalImage.src = imageDataUrl;
-                originalImage.classList.add('zoomable-image');
-                
-                try {
-                    await processImage(imageDataUrl, {
-                        statusElement,
-                        firstAnalysisElement: firstAnalysis,
-                        secondAnalysisElement: secondAnalysis,
-                        combinedPromptElement: combinedPrompt,
-                        generatedImageElement: generatedImage,
-                        loadingIndicator,
-                        resultsContainer
-                    });
-                    
-                    // Ensure the generated image is zoomable
-                    generatedImage.classList.add('zoomable-image');
-                } catch (error) {
-                    console.error("Error processing image:", error);
-                    statusElement.textContent = "Error: " + error.message;
-                    loadingIndicator.classList.add('hidden');
-                }
-            };
-            reader.readAsDataURL(file);
-        }
-    });
-
-    // New screen capture functionality
-
-    let captureCount = 0;
-    
-    // Fixed capture and process frame function - with corrected crop logic
+    // Fixed capture and process frame function - with properly working crop logic
     async function captureAndProcessFrame() {
         try {
             if (!videoElement || !mediaStream) {
@@ -798,10 +773,10 @@ document.addEventListener('DOMContentLoaded', () => {
             
             if (isCropEnabled) {
                 // Get crop values from the input fields directly to ensure accuracy
-                const x = parseInt(cropX.value);
-                const y = parseInt(cropY.value);
-                const width = parseInt(cropWidth.value);
-                const height = parseInt(cropHeight.value);
+                const x = parseInt(cropX.value) || 0;
+                const y = parseInt(cropY.value) || 0;
+                const width = parseInt(cropWidth.value) || 400;
+                const height = parseInt(cropHeight.value) || 300;
                 
                 // Store crop info for display
                 cropInfo = { x, y, width, height };
@@ -816,7 +791,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
                 
-                // Crop the image - use the videoElement directly instead of the preview
+                // Set canvas to exactly match the cropped dimensions
                 canvas.width = width;
                 canvas.height = height;
                 const ctx = canvas.getContext('2d');
@@ -836,8 +811,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             } else {
                 // Capture the full screen
-                canvas.width = videoElement.videoWidth;
-                canvas.height = videoElement.videoHeight;
+                canvas.width = streamDimensions.width;
+                canvas.height = streamDimensions.height;
                 
                 const ctx = canvas.getContext('2d');
                 ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
@@ -1002,7 +977,7 @@ document.addEventListener('DOMContentLoaded', () => {
             captureLoadingIndicator.classList.add('hidden');
         }
     }
-
+    
     // Common image processing function for both upload and capture
     async function processImage(imageDataUrl, elements) {
         try {
@@ -1041,12 +1016,12 @@ document.addEventListener('DOMContentLoaded', () => {
             throw error;
         }
     }
-
+    
     // Function to wait for a specified duration
     function wait(ms) {
         return new Promise(resolve => setTimeout(resolve, ms));
     }
-
+    
     // Function to analyze the image using LLM with retry
     async function analyzeImageWithRetry(imageDataUrl, promptText, maxRetries = 3) {
         let retries = 0;
@@ -1067,7 +1042,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
     }
-
+    
     // Original analyzeImage function
     async function analyzeImage(imageDataUrl, promptText) {
         try {
@@ -1094,7 +1069,7 @@ document.addEventListener('DOMContentLoaded', () => {
             throw new Error("Failed to analyze the image");
         }
     }
-
+    
     // Function to combine the analyses with retry
     async function combineAnalysesWithRetry(firstAnalysis, secondAnalysis, maxRetries = 3) {
         let retries = 0;
@@ -1115,7 +1090,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
     }
-
+    
     // Original combineAnalyses function
     async function combineAnalyses(firstAnalysis, secondAnalysis) {
         try {
@@ -1143,7 +1118,7 @@ Based on these two descriptions, create a single, highly detailed prompt that wo
             throw new Error("Failed to create combined prompt");
         }
     }
-
+    
     // Function to generate image with retry
     async function generateImageWithRetry(prompt, maxRetries = 3) {
         let retries = 0;
@@ -1164,7 +1139,7 @@ Based on these two descriptions, create a single, highly detailed prompt that wo
             }
         }
     }
-
+    
     // Original generateImage function
     async function generateImage(prompt) {
         try {
@@ -1178,4 +1153,149 @@ Based on these two descriptions, create a single, highly detailed prompt that wo
             throw new Error("Failed to generate new image");
         }
     }
+    
+    // Set up event listeners for view toggle buttons
+    viewAllSimpleBtn.addEventListener('click', () => {
+        setViewMode('simple');
+        viewAllSimpleBtn.classList.add('active');
+        viewAllDetailedBtn.classList.remove('active');
+    });
+    
+    viewAllDetailedBtn.addEventListener('click', () => {
+        setViewMode('detailed');
+        viewAllDetailedBtn.classList.add('active');
+        viewAllSimpleBtn.classList.remove('active');
+    });
+    
+    // Function to set view mode for all captures
+    function setViewMode(mode) {
+        currentViewMode = mode;
+        document.querySelectorAll('.capture-item').forEach(item => {
+            const headerEl = item.querySelector('.capture-header');
+            const contentEl = item.querySelector('.capture-content');
+            const analysisEl = item.querySelector('.analysis-section');
+            
+            if (mode === 'simple') {
+                // In simple mode, show just the header and images, hide analysis
+                if (analysisEl) analysisEl.classList.add('hidden');
+                
+                // Make sure the content is visible
+                contentEl.style.display = 'block';
+                
+                // Update any individual toggle buttons
+                const toggleBtns = item.querySelectorAll('.item-view-toggle');
+                toggleBtns.forEach(btn => {
+                    if (btn.dataset.view === 'simple') {
+                        btn.classList.add('active');
+                    } else {
+                        btn.classList.remove('active');
+                    }
+                });
+            } else {
+                // In detailed mode, show everything
+                if (analysisEl) analysisEl.classList.remove('hidden');
+                
+                // Update any individual toggle buttons
+                const toggleBtns = item.querySelectorAll('.item-view-toggle');
+                toggleBtns.forEach(btn => {
+                    if (btn.dataset.view === 'detailed') {
+                        btn.classList.add('active');
+                    } else {
+                        btn.classList.remove('active');
+                    }
+                });
+            }
+        });
+    }
+    
+    // Image modal functions
+    function openModal(imgSrc, caption) {
+        modalImage.src = imgSrc;
+        modalCaption.textContent = caption || '';
+        imageModal.style.display = 'flex';
+    }
+    
+    function closeModal() {
+        imageModal.style.display = 'none';
+    }
+    
+    // Close modal when clicking the X
+    modalClose.addEventListener('click', closeModal);
+    
+    // Close modal when clicking outside the image
+    imageModal.addEventListener('click', (e) => {
+        if (e.target === imageModal) {
+            closeModal();
+        }
+    });
+    
+    // Set up click listeners for all zoomable images
+    document.addEventListener('click', (e) => {
+        if (e.target.classList.contains('zoomable-image')) {
+            const caption = e.target.alt || 'Image';
+            openModal(e.target.src, caption);
+        }
+    });
+    
+    // Tab navigation
+    const tabs = document.querySelectorAll('.tab');
+    const tabContents = document.querySelectorAll('.tab-content');
+    
+    tabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+            const tabId = tab.getAttribute('data-tab');
+            
+            // Update active tab
+            tabs.forEach(t => t.classList.remove('active'));
+            tab.classList.add('active');
+            
+            // Show corresponding content
+            tabContents.forEach(content => content.classList.remove('active'));
+            document.getElementById(`${tabId}Tab`).classList.add('active');
+        });
+    });
+    
+    // Original image upload functionality
+    uploadBtn.addEventListener('click', () => {
+        imageUpload.click();
+    });
+
+    imageUpload.addEventListener('change', async (event) => {
+        if (event.target.files && event.target.files[0]) {
+            const file = event.target.files[0];
+            
+            // Show loading indicator
+            loadingIndicator.classList.remove('hidden');
+            statusElement.textContent = "Uploading image...";
+            resultsContainer.classList.add('hidden');
+            
+            // Read the image file and convert to data URL
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                const imageDataUrl = e.target.result;
+                originalImage.src = imageDataUrl;
+                originalImage.classList.add('zoomable-image');
+                
+                try {
+                    await processImage(imageDataUrl, {
+                        statusElement,
+                        firstAnalysisElement: firstAnalysis,
+                        secondAnalysisElement: secondAnalysis,
+                        combinedPromptElement: combinedPrompt,
+                        generatedImageElement: generatedImage,
+                        loadingIndicator,
+                        resultsContainer
+                    });
+                    
+                    // Ensure the generated image is zoomable
+                    generatedImage.classList.add('zoomable-image');
+                } catch (error) {
+                    console.error("Error processing image:", error);
+                    statusElement.textContent = "Error: " + error.message;
+                    loadingIndicator.classList.add('hidden');
+                }
+            };
+            reader.readAsDataURL(file);
+        }
+    });
 });
