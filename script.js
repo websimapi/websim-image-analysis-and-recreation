@@ -11,15 +11,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const resultsContainer = document.getElementById('resultsContainer');
     const statusElement = document.getElementById('status');
     
-    // New screen capture elements
+    // Updated screen capture elements
     const captureIntervalInput = document.getElementById('captureInterval');
-    const captureToggle = document.getElementById('captureToggle');
-    const captureToggleLabel = document.getElementById('captureToggleLabel');
     const recorderStatus = document.getElementById('recorderStatus');
     const capturePreview = document.getElementById('capturePreview');
     const previewContainer = document.getElementById('previewContainer');
     const captureLoadingIndicator = document.getElementById('captureLoadingIndicator');
     const captureItems = document.getElementById('captureItems');
+    
+    // New separate buttons for screen capture
+    const startScreenCaptureBtn = document.getElementById('startScreenCaptureBtn');
+    const startPeriodicCaptureBtn = document.getElementById('startPeriodicCaptureBtn');
+    const stopPeriodicCaptureBtn = document.getElementById('stopPeriodicCaptureBtn');
     
     // View toggle buttons
     const viewAllSimpleBtn = document.getElementById('viewAllSimple');
@@ -31,7 +34,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const modalCaption = document.getElementById('modalCaption');
     const modalClose = document.querySelector('.modal-close');
     
-    // New crop region elements
+    // Crop region elements
     const cropToggle = document.getElementById('cropToggle');
     const cropSettings = document.getElementById('cropSettings');
     const cropX = document.getElementById('cropX');
@@ -66,6 +69,7 @@ document.addEventListener('DOMContentLoaded', () => {
         width: 400,
         height: 300
     };
+    let isCapturing = false;
     
     // Set up crop toggle
     cropToggle.addEventListener('change', () => {
@@ -82,30 +86,28 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
     
-    // Capture toggle functionality
-    captureToggle.addEventListener('change', async () => {
-        if (captureToggle.checked) {
-            // Start capture
-            captureToggleLabel.textContent = 'Stop Capture';
-            await startCapture();
-        } else {
-            // Stop capture
-            captureToggleLabel.textContent = 'Start Capture';
-            stopCapture();
-        }
+    // Separate screen capture and periodic capture functionality
+    startScreenCaptureBtn.addEventListener('click', async () => {
+        await initializeScreenCapture();
     });
     
-    // Start capture function (formerly the startCaptureBtn click handler)
-    async function startCapture() {
+    startPeriodicCaptureBtn.addEventListener('click', () => {
+        if (startPeriodicCaptureBtn.classList.contains('btn-disabled')) return;
+        
+        startCapture();
+        startPeriodicCaptureBtn.classList.add('hidden');
+        stopPeriodicCaptureBtn.classList.remove('hidden');
+    });
+    
+    stopPeriodicCaptureBtn.addEventListener('click', () => {
+        stopCapture();
+        stopPeriodicCaptureBtn.classList.add('hidden');
+        startPeriodicCaptureBtn.classList.remove('hidden');
+    });
+    
+    // Initialize screen capture (getting permissions and setting up preview)
+    async function initializeScreenCapture() {
         try {
-            const intervalSeconds = parseInt(captureIntervalInput.value);
-            if (isNaN(intervalSeconds) || intervalSeconds < 5) {
-                recorderStatus.textContent = "Please set an interval of at least 5 seconds.";
-                captureToggle.checked = false;
-                captureToggleLabel.textContent = 'Start Capture';
-                return;
-            }
-            
             // Request screen capture permission
             mediaStream = await navigator.mediaDevices.getDisplayMedia({
                 video: { 
@@ -157,7 +159,15 @@ document.addEventListener('DOMContentLoaded', () => {
             
             // Update UI
             previewContainer.classList.remove('hidden');
-            recorderStatus.textContent = `Capturing every ${intervalSeconds} seconds. Started at ${new Date().toLocaleTimeString()}`;
+            recorderStatus.textContent = `Screen selected. Ready to start periodic capture.`;
+            
+            // Take a single screenshot for preview
+            const canvas = document.createElement('canvas');
+            canvas.width = videoElement.videoWidth;
+            canvas.height = videoElement.videoHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+            capturePreview.src = canvas.toDataURL('image/png');
             
             // If crop is enabled, show the crop preview
             if (isCropEnabled) {
@@ -170,45 +180,78 @@ document.addEventListener('DOMContentLoaded', () => {
                 }, 300); // Small delay to ensure image is loaded
             }
             
-            // Immediately grab the first frame
-            await captureAndProcessFrame();
-            
-            // Set up interval for periodic captures
-            captureInterval = setInterval(() => {
-                captureAndProcessFrame();
-            }, intervalSeconds * 1000);
+            // Enable the start capture button
+            startPeriodicCaptureBtn.classList.remove('btn-disabled');
             
             // Handle the stream ending (user cancels sharing)
             mediaStream.getVideoTracks()[0].addEventListener('ended', () => {
-                stopCapture();
-                captureToggle.checked = false;
-                captureToggleLabel.textContent = 'Start Capture';
+                cleanupCapture();
             });
             
         } catch (error) {
-            console.error("Error starting screen capture:", error);
+            console.error("Error initializing screen capture:", error);
             recorderStatus.textContent = "Error: " + error.message;
-            captureToggle.checked = false;
-            captureToggleLabel.textContent = 'Start Capture';
         }
     }
     
-    // Update the existing stopCapture function
-    function stopCapture() {
-        if (mediaStream) {
-            mediaStream.getTracks().forEach(track => track.stop());
-            mediaStream = null;
+    // Start periodic capture
+    function startCapture() {
+        try {
+            const intervalSeconds = parseInt(captureIntervalInput.value);
+            if (isNaN(intervalSeconds) || intervalSeconds < 5) {
+                recorderStatus.textContent = "Please set an interval of at least 5 seconds.";
+                return;
+            }
+            
+            isCapturing = true;
+            // Immediately grab the first frame
+            captureAndProcessFrame();
+            
+            // Set up interval for periodic captures
+            captureInterval = setInterval(() => {
+                if (isCapturing) {
+                    captureAndProcessFrame();
+                }
+            }, intervalSeconds * 1000);
+            
+            recorderStatus.textContent = `Capturing every ${intervalSeconds} seconds. Started at ${new Date().toLocaleTimeString()}`;
+            
+        } catch (error) {
+            console.error("Error starting periodic capture:", error);
+            recorderStatus.textContent = "Error: " + error.message;
         }
+    }
+    
+    // Stop capture function
+    function stopCapture() {
+        isCapturing = false;
         
         if (captureInterval) {
             clearInterval(captureInterval);
             captureInterval = null;
         }
         
-        // Update UI
         recorderStatus.textContent = `Capture stopped at ${new Date().toLocaleTimeString()}`;
+    }
+    
+    // Complete cleanup of capture resources
+    function cleanupCapture() {
+        stopCapture();
+        
+        if (mediaStream) {
+            mediaStream.getTracks().forEach(track => track.stop());
+            mediaStream = null;
+        }
+        
         cropPreviewContainer.classList.add('hidden');
         videoElement = null;
+        
+        // Reset UI
+        startPeriodicCaptureBtn.classList.add('btn-disabled');
+        startPeriodicCaptureBtn.classList.remove('hidden');
+        stopPeriodicCaptureBtn.classList.add('hidden');
+        
+        recorderStatus.textContent = 'Screen capture ended.';
     }
     
     // Update input fields when crop changes via drag
@@ -665,7 +708,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let captureCount = 0;
     
-    // Fixed capture and process frame function
+    // Fixed capture and process frame function - with corrected crop logic
     async function captureAndProcessFrame() {
         try {
             if (!videoElement || !mediaStream) {
@@ -684,12 +727,11 @@ document.addEventListener('DOMContentLoaded', () => {
             let cropInfo = null;
             
             if (isCropEnabled) {
-                // Get crop values from the current crop object
-                // This ensures we use the same values that are used for displaying the overlay
-                const x = currentCrop.x;
-                const y = currentCrop.y;
-                const width = currentCrop.width;
-                const height = currentCrop.height;
+                // Get crop values from the input fields directly to ensure accuracy
+                const x = parseInt(cropX.value);
+                const y = parseInt(cropY.value);
+                const width = parseInt(cropWidth.value);
+                const height = parseInt(cropHeight.value);
                 
                 // Store crop info for display
                 cropInfo = { x, y, width, height };
@@ -704,13 +746,18 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
                 
-                // Crop the image
+                // Crop the image - use the videoElement directly instead of the preview
                 canvas.width = width;
                 canvas.height = height;
                 const ctx = canvas.getContext('2d');
                 
                 try {
-                    ctx.drawImage(videoElement, x, y, width, height, 0, 0, width, height);
+                    // Draw the cropped region from the video element
+                    ctx.drawImage(
+                        videoElement,
+                        x, y, width, height,  // Source coordinates and dimensions
+                        0, 0, width, height   // Destination coordinates and dimensions
+                    );
                     imageDataUrl = canvas.toDataURL('image/png');
                 } catch (err) {
                     console.error("Error drawing cropped image:", err);
