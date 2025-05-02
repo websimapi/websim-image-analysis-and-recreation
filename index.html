@@ -249,27 +249,28 @@
             border: 1px solid #ddd;
         }
         
-        .crop-toggle {
+        /* Updated toggle switch style */
+        .switch-container {
             display: flex;
             align-items: center;
-            margin-bottom: 10px;
+            margin: 15px 0;
         }
         
-        .crop-toggle-switch {
+        .toggle-switch {
             position: relative;
             display: inline-block;
-            width: 50px;
-            height: 24px;
-            margin-right: 10px;
+            width: 60px;
+            height: 34px;
+            margin-right: 15px;
         }
         
-        .crop-toggle-switch input {
+        .toggle-switch input {
             opacity: 0;
             width: 0;
             height: 0;
         }
         
-        .slider {
+        .toggle-slider {
             position: absolute;
             cursor: pointer;
             top: 0;
@@ -278,14 +279,14 @@
             bottom: 0;
             background-color: #ccc;
             transition: .4s;
-            border-radius: 24px;
+            border-radius: 34px;
         }
         
-        .slider:before {
+        .toggle-slider:before {
             position: absolute;
             content: "";
-            height: 16px;
-            width: 16px;
+            height: 26px;
+            width: 26px;
             left: 4px;
             bottom: 4px;
             background-color: white;
@@ -293,36 +294,12 @@
             border-radius: 50%;
         }
         
-        input:checked + .slider {
+        input:checked + .toggle-slider {
             background-color: #4CAF50;
         }
         
-        input:checked + .slider:before {
+        input:checked + .toggle-slider:before {
             transform: translateX(26px);
-        }
-        
-        .crop-dimensions {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 10px;
-            margin-top: 10px;
-        }
-        
-        .crop-input {
-            display: flex;
-            align-items: center;
-        }
-        
-        .crop-input label {
-            margin-right: 5px;
-            font-size: 14px;
-        }
-        
-        .crop-input input {
-            width: 60px;
-            padding: 5px;
-            border: 1px solid #ddd;
-            border-radius: 4px;
         }
         
         .crop-preview-container {
@@ -345,6 +322,38 @@
             border: 2px dashed #4CAF50;
             box-shadow: 0 0 0 2000px rgba(0, 0, 0, 0.3);
             pointer-events: none;
+            cursor: move;
+        }
+        
+        /* Crop draggers/handles */
+        .crop-handle {
+            width: 10px;
+            height: 10px;
+            background-color: #4CAF50;
+            border: 2px solid white;
+            position: absolute;
+            border-radius: 50%;
+            pointer-events: all;
+            cursor: pointer;
+        }
+        
+        .crop-handle.top-left { top: -6px; left: -6px; cursor: nw-resize; }
+        .crop-handle.top-right { top: -6px; right: -6px; cursor: ne-resize; }
+        .crop-handle.bottom-left { bottom: -6px; left: -6px; cursor: sw-resize; }
+        .crop-handle.bottom-right { bottom: -6px; right: -6px; cursor: se-resize; }
+        .crop-handle.top-center { top: -6px; left: 50%; margin-left: -6px; cursor: n-resize; }
+        .crop-handle.right-center { top: 50%; right: -6px; margin-top: -6px; cursor: e-resize; }
+        .crop-handle.bottom-center { bottom: -6px; left: 50%; margin-left: -6px; cursor: s-resize; }
+        .crop-handle.left-center { top: 50%; left: -6px; margin-top: -6px; cursor: w-resize; }
+        
+        .crop-area {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            cursor: move;
+            pointer-events: all;
         }
     </style>
 </head>
@@ -410,12 +419,12 @@
                         <span>seconds</span>
                     </div>
                     
-                    <!-- Add crop region controls -->
+                    <!-- Updated crop region controls -->
                     <div class="crop-controls">
                         <div class="crop-toggle">
-                            <label class="crop-toggle-switch">
+                            <label class="toggle-switch">
                                 <input type="checkbox" id="cropToggle">
-                                <span class="slider"></span>
+                                <span class="toggle-slider"></span>
                             </label>
                             <span>Enable Crop Region</span>
                         </div>
@@ -438,19 +447,36 @@
                                     <input type="number" id="cropHeight" min="50" value="300">
                                 </div>
                             </div>
+                            <p class="help-text">Click and drag to adjust the crop region in the preview below.</p>
                         </div>
                     </div>
                     
-                    <div style="margin-top: 15px;">
-                        <button class="record-btn" id="startCaptureBtn">Start Capture</button>
-                        <button class="stop-btn hidden" id="stopCaptureBtn">Stop Capture</button>
+                    <!-- Replace start/stop buttons with toggle switch -->
+                    <div class="switch-container">
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="captureToggle">
+                            <span class="toggle-slider"></span>
+                        </label>
+                        <span id="captureToggleLabel">Start Capture</span>
                     </div>
+                    
                     <p id="recorderStatus"></p>
                 </div>
                 
+                <!-- Updated crop preview container with draggable elements -->
                 <div id="cropPreviewContainer" class="crop-preview-container hidden">
                     <img id="fullScreenPreview" class="crop-preview" src="" alt="Screen Preview">
-                    <div id="cropOverlay" class="crop-overlay"></div>
+                    <div id="cropOverlay" class="crop-overlay">
+                        <div id="cropArea" class="crop-area"></div>
+                        <div class="crop-handle top-left" data-handle="tl"></div>
+                        <div class="crop-handle top-right" data-handle="tr"></div>
+                        <div class="crop-handle bottom-left" data-handle="bl"></div>
+                        <div class="crop-handle bottom-right" data-handle="br"></div>
+                        <div class="crop-handle top-center" data-handle="tc"></div>
+                        <div class="crop-handle right-center" data-handle="rc"></div>
+                        <div class="crop-handle bottom-center" data-handle="bc"></div>
+                        <div class="crop-handle left-center" data-handle="lc"></div>
+                    </div>
                 </div>
                 
                 <div id="previewContainer" class="hidden">

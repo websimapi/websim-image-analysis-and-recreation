@@ -13,8 +13,8 @@ document.addEventListener('DOMContentLoaded', () => {
     
     // New screen capture elements
     const captureIntervalInput = document.getElementById('captureInterval');
-    const startCaptureBtn = document.getElementById('startCaptureBtn');
-    const stopCaptureBtn = document.getElementById('stopCaptureBtn');
+    const captureToggle = document.getElementById('captureToggle');
+    const captureToggleLabel = document.getElementById('captureToggleLabel');
     const recorderStatus = document.getElementById('recorderStatus');
     const capturePreview = document.getElementById('capturePreview');
     const previewContainer = document.getElementById('previewContainer');
@@ -41,12 +41,31 @@ document.addEventListener('DOMContentLoaded', () => {
     const cropPreviewContainer = document.getElementById('cropPreviewContainer');
     const fullScreenPreview = document.getElementById('fullScreenPreview');
     const cropOverlay = document.getElementById('cropOverlay');
+    const cropHandles = document.querySelectorAll('.crop-handle');
+    const cropArea = document.getElementById('cropArea');
+    
+    // Hide the original start/stop buttons
+    if (document.getElementById('startCaptureBtn')) document.getElementById('startCaptureBtn').style.display = 'none';
+    if (document.getElementById('stopCaptureBtn')) document.getElementById('stopCaptureBtn').style.display = 'none';
     
     // Global view state
     let currentViewMode = 'simple'; // 'simple' or 'detailed'
     let isCropEnabled = false;
     let videoElement = null;
+    let mediaStream = null;
+    let captureInterval = null;
     let streamDimensions = { width: 0, height: 0 };
+    let isDragging = false;
+    let isResizing = false;
+    let currentHandle = null;
+    let startX = 0;
+    let startY = 0;
+    let currentCrop = {
+        x: 0,
+        y: 0,
+        width: 400,
+        height: 300
+    };
     
     // Set up crop toggle
     cropToggle.addEventListener('change', () => {
@@ -63,18 +82,143 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
     
-    // Update crop overlay when inputs change
-    [cropX, cropY, cropWidth, cropHeight].forEach(input => {
-        input.addEventListener('input', updateCropPreview);
+    // Capture toggle functionality
+    captureToggle.addEventListener('change', async () => {
+        if (captureToggle.checked) {
+            // Start capture
+            captureToggleLabel.textContent = 'Stop Capture';
+            await startCapture();
+        } else {
+            // Stop capture
+            captureToggleLabel.textContent = 'Start Capture';
+            stopCapture();
+        }
     });
     
-    function updateCropPreview() {
-        if (!mediaStream || !isCropEnabled) return;
+    // Start capture function (formerly the startCaptureBtn click handler)
+    async function startCapture() {
+        try {
+            const intervalSeconds = parseInt(captureIntervalInput.value);
+            if (isNaN(intervalSeconds) || intervalSeconds < 5) {
+                recorderStatus.textContent = "Please set an interval of at least 5 seconds.";
+                captureToggle.checked = false;
+                captureToggleLabel.textContent = 'Start Capture';
+                return;
+            }
+            
+            // Request screen capture permission
+            mediaStream = await navigator.mediaDevices.getDisplayMedia({
+                video: { 
+                    cursor: "always"
+                },
+                audio: false
+            });
+            
+            // Show preview of what's being captured
+            const videoTrack = mediaStream.getVideoTracks()[0];
+            const videoSettings = videoTrack.getSettings();
+            
+            // Store the dimensions of the stream
+            streamDimensions = {
+                width: videoSettings.width || 1280,
+                height: videoSettings.height || 720
+            };
+            
+            // Update crop inputs with default values based on stream dimensions
+            if (cropWidth.value === "400" && cropHeight.value === "300") {
+                // Only update if user hasn't changed them
+                cropWidth.value = Math.min(400, streamDimensions.width);
+                cropHeight.value = Math.min(300, streamDimensions.height);
+                
+                // Update current crop values
+                currentCrop.width = parseInt(cropWidth.value);
+                currentCrop.height = parseInt(cropHeight.value);
+            }
+            
+            // Create a video element to grab frames
+            videoElement = document.createElement('video');
+            videoElement.srcObject = mediaStream;
+            videoElement.muted = true;
+            
+            // Wait for the video to load metadata
+            await new Promise(resolve => {
+                videoElement.onloadedmetadata = () => {
+                    videoElement.play();
+                    resolve();
+                };
+            });
+            
+            // Update UI
+            previewContainer.classList.remove('hidden');
+            recorderStatus.textContent = `Capturing every ${intervalSeconds} seconds. Started at ${new Date().toLocaleTimeString()}`;
+            
+            // If crop is enabled, show the crop preview
+            if (isCropEnabled) {
+                cropPreviewContainer.classList.remove('hidden');
+                updateFullScreenPreview();
+                
+                // Initialize crop overlay position
+                updateCropOverlayPosition();
+            }
+            
+            // Immediately grab the first frame
+            await captureAndProcessFrame();
+            
+            // Set up interval for periodic captures
+            captureInterval = setInterval(() => {
+                captureAndProcessFrame();
+            }, intervalSeconds * 1000);
+            
+            // Handle the stream ending (user cancels sharing)
+            mediaStream.getVideoTracks()[0].addEventListener('ended', () => {
+                stopCapture();
+                captureToggle.checked = false;
+                captureToggleLabel.textContent = 'Start Capture';
+            });
+            
+        } catch (error) {
+            console.error("Error starting screen capture:", error);
+            recorderStatus.textContent = "Error: " + error.message;
+            captureToggle.checked = false;
+            captureToggleLabel.textContent = 'Start Capture';
+        }
+    }
+    
+    // Update the existing stopCapture function
+    function stopCapture() {
+        if (mediaStream) {
+            mediaStream.getTracks().forEach(track => track.stop());
+            mediaStream = null;
+        }
         
-        const x = parseInt(cropX.value) || 0;
-        const y = parseInt(cropY.value) || 0;
-        const width = parseInt(cropWidth.value) || 400;
-        const height = parseInt(cropHeight.value) || 300;
+        if (captureInterval) {
+            clearInterval(captureInterval);
+            captureInterval = null;
+        }
+        
+        // Update UI
+        recorderStatus.textContent = `Capture stopped at ${new Date().toLocaleTimeString()}`;
+        cropPreviewContainer.classList.add('hidden');
+        videoElement = null;
+    }
+    
+    // Update input fields when crop changes via drag
+    function updateCropInputs() {
+        cropX.value = Math.round(currentCrop.x);
+        cropY.value = Math.round(currentCrop.y);
+        cropWidth.value = Math.round(currentCrop.width);
+        cropHeight.value = Math.round(currentCrop.height);
+    }
+    
+    // Update crop overlay based on input values
+    function updateCropOverlayPosition() {
+        if (!cropOverlay || !fullScreenPreview.complete) return;
+        
+        // Get values from fields or use defaults
+        currentCrop.x = parseInt(cropX.value) || 0;
+        currentCrop.y = parseInt(cropY.value) || 0;
+        currentCrop.width = parseInt(cropWidth.value) || 400;
+        currentCrop.height = parseInt(cropHeight.value) || 300;
         
         // Calculate preview scale factor
         const previewWidth = fullScreenPreview.width;
@@ -82,12 +226,25 @@ document.addEventListener('DOMContentLoaded', () => {
         const previewHeight = fullScreenPreview.height;
         const scaleY = previewHeight / streamDimensions.height;
         
-        // Apply to overlay
-        cropOverlay.style.left = `${x * scaleX}px`;
-        cropOverlay.style.top = `${y * scaleY}px`;
-        cropOverlay.style.width = `${width * scaleX}px`;
-        cropOverlay.style.height = `${height * scaleY}px`;
+        // Apply to overlay - scaled to fit preview
+        cropOverlay.style.left = `${currentCrop.x * scaleX}px`;
+        cropOverlay.style.top = `${currentCrop.y * scaleY}px`;
+        cropOverlay.style.width = `${currentCrop.width * scaleX}px`;
+        cropOverlay.style.height = `${currentCrop.height * scaleY}px`;
     }
+    
+    // Update crop preview
+    function updateCropPreview() {
+        if (!mediaStream || !isCropEnabled) return;
+        updateCropOverlayPosition();
+    }
+    
+    // Update input fields when they change manually
+    [cropX, cropY, cropWidth, cropHeight].forEach(input => {
+        input.addEventListener('input', () => {
+            updateCropOverlayPosition();
+        });
+    });
     
     // Function to regularly update the preview
     function updateFullScreenPreview() {
@@ -100,11 +257,204 @@ document.addEventListener('DOMContentLoaded', () => {
         ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
         
         fullScreenPreview.src = canvas.toDataURL('image/png');
-        updateCropPreview();
+        fullScreenPreview.onload = () => {
+            updateCropOverlayPosition();
+        };
         
         if (mediaStream) {
             setTimeout(updateFullScreenPreview, 500); // Update every 500ms
         }
+    }
+    
+    // Make crop overlay draggable
+    cropArea.addEventListener('mousedown', startDrag);
+    
+    // Make crop handles for resizing
+    cropHandles.forEach(handle => {
+        handle.addEventListener('mousedown', startResize);
+    });
+    
+    function startDrag(e) {
+        if (!isCropEnabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        
+        isDragging = true;
+        isResizing = false;
+        
+        // Remember where we started
+        startX = e.clientX;
+        startY = e.clientY;
+        
+        // Add document-level event listeners
+        document.addEventListener('mousemove', onDrag);
+        document.addEventListener('mouseup', stopDrag);
+    }
+    
+    function startResize(e) {
+        if (!isCropEnabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        
+        isResizing = true;
+        isDragging = false;
+        
+        // Get which handle is being used
+        currentHandle = e.target.getAttribute('data-handle');
+        
+        // Remember where we started
+        startX = e.clientX;
+        startY = e.clientY;
+        
+        // Add document-level event listeners
+        document.addEventListener('mousemove', onResize);
+        document.addEventListener('mouseup', stopResize);
+    }
+    
+    function onDrag(e) {
+        if (!isDragging) return;
+        
+        // Calculate preview scale factor
+        const previewWidth = fullScreenPreview.width;
+        const scaleX = previewWidth / streamDimensions.width;
+        const previewHeight = fullScreenPreview.height;
+        const scaleY = previewHeight / streamDimensions.height;
+        
+        // Calculate how far we've moved in screen pixels
+        const deltaX = e.clientX - startX;
+        const deltaY = e.clientY - startY;
+        
+        // Convert to original coordinates (accounting for scale)
+        const realDeltaX = deltaX / scaleX;
+        const realDeltaY = deltaY / scaleY;
+        
+        // Update starting point for next move event
+        startX = e.clientX;
+        startY = e.clientY;
+        
+        // Update crop coordinates
+        currentCrop.x += realDeltaX;
+        currentCrop.y += realDeltaY;
+        
+        // Constrain within screen bounds
+        currentCrop.x = Math.max(0, Math.min(currentCrop.x, streamDimensions.width - currentCrop.width));
+        currentCrop.y = Math.max(0, Math.min(currentCrop.y, streamDimensions.height - currentCrop.height));
+        
+        // Update UI
+        updateCropInputs();
+        updateCropOverlayPosition();
+    }
+    
+    function onResize(e) {
+        if (!isResizing) return;
+        
+        // Calculate preview scale factor
+        const previewWidth = fullScreenPreview.width;
+        const scaleX = previewWidth / streamDimensions.width;
+        const previewHeight = fullScreenPreview.height;
+        const scaleY = previewHeight / streamDimensions.height;
+        
+        // Calculate how far we've moved in screen pixels
+        const deltaX = e.clientX - startX;
+        const deltaY = e.clientY - startY;
+        
+        // Convert to original coordinates (accounting for scale)
+        const realDeltaX = deltaX / scaleX;
+        const realDeltaY = deltaY / scaleY;
+        
+        // Update starting point for next move event
+        startX = e.clientX;
+        startY = e.clientY;
+        
+        // Update crop dimensions based on which handle is being dragged
+        switch (currentHandle) {
+            case 'tl': // top-left
+                currentCrop.x += realDeltaX;
+                currentCrop.y += realDeltaY;
+                currentCrop.width -= realDeltaX;
+                currentCrop.height -= realDeltaY;
+                break;
+            case 'tr': // top-right
+                currentCrop.y += realDeltaY;
+                currentCrop.width += realDeltaX;
+                currentCrop.height -= realDeltaY;
+                break;
+            case 'bl': // bottom-left
+                currentCrop.x += realDeltaX;
+                currentCrop.width -= realDeltaX;
+                currentCrop.height += realDeltaY;
+                break;
+            case 'br': // bottom-right
+                currentCrop.width += realDeltaX;
+                currentCrop.height += realDeltaY;
+                break;
+            case 'tc': // top-center
+                currentCrop.y += realDeltaY;
+                currentCrop.height -= realDeltaY;
+                break;
+            case 'rc': // right-center
+                currentCrop.width += realDeltaX;
+                break;
+            case 'bc': // bottom-center
+                currentCrop.height += realDeltaY;
+                break;
+            case 'lc': // left-center
+                currentCrop.x += realDeltaX;
+                currentCrop.width -= realDeltaX;
+                break;
+        }
+        
+        // Enforce minimum dimensions
+        if (currentCrop.width < 50) {
+            if (['tl', 'bl', 'lc'].includes(currentHandle)) {
+                currentCrop.x = currentCrop.x + currentCrop.width - 50;
+            }
+            currentCrop.width = 50;
+        }
+        
+        if (currentCrop.height < 50) {
+            if (['tl', 'tr', 'tc'].includes(currentHandle)) {
+                currentCrop.y = currentCrop.y + currentCrop.height - 50;
+            }
+            currentCrop.height = 50;
+        }
+        
+        // Constrain within screen bounds
+        currentCrop.x = Math.max(0, currentCrop.x);
+        currentCrop.y = Math.max(0, currentCrop.y);
+        
+        if (currentCrop.x + currentCrop.width > streamDimensions.width) {
+            if (['tr', 'br', 'rc'].includes(currentHandle)) {
+                currentCrop.width = streamDimensions.width - currentCrop.x;
+            } else {
+                currentCrop.x = streamDimensions.width - currentCrop.width;
+            }
+        }
+        
+        if (currentCrop.y + currentCrop.height > streamDimensions.height) {
+            if (['bl', 'br', 'bc'].includes(currentHandle)) {
+                currentCrop.height = streamDimensions.height - currentCrop.y;
+            } else {
+                currentCrop.y = streamDimensions.height - currentCrop.height;
+            }
+        }
+        
+        // Update UI
+        updateCropInputs();
+        updateCropOverlayPosition();
+    }
+    
+    function stopDrag() {
+        isDragging = false;
+        document.removeEventListener('mousemove', onDrag);
+        document.removeEventListener('mouseup', stopDrag);
+    }
+    
+    function stopResize() {
+        isResizing = false;
+        currentHandle = null;
+        document.removeEventListener('mousemove', onResize);
+        document.removeEventListener('mouseup', stopResize);
     }
     
     // Set up event listeners for view toggle buttons
@@ -253,109 +603,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // New screen capture functionality
-    let mediaStream = null;
-    let captureInterval = null;
+
     let captureCount = 0;
-    
-    startCaptureBtn.addEventListener('click', async () => {
-        try {
-            const intervalSeconds = parseInt(captureIntervalInput.value);
-            if (isNaN(intervalSeconds) || intervalSeconds < 5) {
-                recorderStatus.textContent = "Please set an interval of at least 5 seconds.";
-                return;
-            }
-            
-            // Request screen capture permission
-            mediaStream = await navigator.mediaDevices.getDisplayMedia({
-                video: { 
-                    cursor: "always"
-                },
-                audio: false
-            });
-            
-            // Show preview of what's being captured
-            const videoTrack = mediaStream.getVideoTracks()[0];
-            const videoSettings = videoTrack.getSettings();
-            
-            // Store the dimensions of the stream
-            streamDimensions = {
-                width: videoSettings.width || 1280,
-                height: videoSettings.height || 720
-            };
-            
-            // Update crop inputs with default values based on stream dimensions
-            if (cropWidth.value === "400" && cropHeight.value === "300") {
-                // Only update if user hasn't changed them
-                cropWidth.value = Math.min(400, streamDimensions.width);
-                cropHeight.value = Math.min(300, streamDimensions.height);
-            }
-            
-            // Create a video element to grab frames
-            videoElement = document.createElement('video');
-            videoElement.srcObject = mediaStream;
-            videoElement.muted = true;
-            
-            // Wait for the video to load metadata
-            await new Promise(resolve => {
-                videoElement.onloadedmetadata = () => {
-                    videoElement.play();
-                    resolve();
-                };
-            });
-            
-            // Update UI
-            startCaptureBtn.classList.add('hidden');
-            stopCaptureBtn.classList.remove('hidden');
-            previewContainer.classList.remove('hidden');
-            recorderStatus.textContent = `Capturing every ${intervalSeconds} seconds. Started at ${new Date().toLocaleTimeString()}`;
-            
-            // If crop is enabled, show the crop preview
-            if (isCropEnabled) {
-                cropPreviewContainer.classList.remove('hidden');
-                updateFullScreenPreview();
-            }
-            
-            // Immediately grab the first frame
-            await captureAndProcessFrame();
-            
-            // Set up interval for periodic captures
-            captureInterval = setInterval(() => {
-                captureAndProcessFrame();
-            }, intervalSeconds * 1000);
-            
-            // Handle the stream ending (user cancels sharing)
-            mediaStream.getVideoTracks()[0].addEventListener('ended', () => {
-                stopCapture();
-            });
-            
-        } catch (error) {
-            console.error("Error starting screen capture:", error);
-            recorderStatus.textContent = "Error: " + error.message;
-        }
-    });
-    
-    stopCaptureBtn.addEventListener('click', () => {
-        stopCapture();
-    });
-    
-    function stopCapture() {
-        if (mediaStream) {
-            mediaStream.getTracks().forEach(track => track.stop());
-            mediaStream = null;
-        }
-        
-        if (captureInterval) {
-            clearInterval(captureInterval);
-            captureInterval = null;
-        }
-        
-        // Update UI
-        startCaptureBtn.classList.remove('hidden');
-        stopCaptureBtn.classList.add('hidden');
-        recorderStatus.textContent = `Capture stopped at ${new Date().toLocaleTimeString()}`;
-        cropPreviewContainer.classList.add('hidden');
-        videoElement = null;
-    }
     
     async function captureAndProcessFrame() {
         try {
