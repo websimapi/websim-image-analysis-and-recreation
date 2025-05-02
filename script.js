@@ -1,4 +1,5 @@
 document.addEventListener('DOMContentLoaded', () => {
+    // Original image upload elements
     const imageUpload = document.getElementById('imageUpload');
     const uploadBtn = document.getElementById('uploadBtn');
     const originalImage = document.getElementById('originalImage');
@@ -9,7 +10,36 @@ document.addEventListener('DOMContentLoaded', () => {
     const loadingIndicator = document.getElementById('loadingIndicator');
     const resultsContainer = document.getElementById('resultsContainer');
     const statusElement = document.getElementById('status');
+    
+    // New screen capture elements
+    const captureIntervalInput = document.getElementById('captureInterval');
+    const startCaptureBtn = document.getElementById('startCaptureBtn');
+    const stopCaptureBtn = document.getElementById('stopCaptureBtn');
+    const recorderStatus = document.getElementById('recorderStatus');
+    const capturePreview = document.getElementById('capturePreview');
+    const previewContainer = document.getElementById('previewContainer');
+    const captureLoadingIndicator = document.getElementById('captureLoadingIndicator');
+    const captureItems = document.getElementById('captureItems');
+    
+    // Tab navigation
+    const tabs = document.querySelectorAll('.tab');
+    const tabContents = document.querySelectorAll('.tab-content');
+    
+    tabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+            const tabId = tab.getAttribute('data-tab');
+            
+            // Update active tab
+            tabs.forEach(t => t.classList.remove('active'));
+            tab.classList.add('active');
+            
+            // Show corresponding content
+            tabContents.forEach(content => content.classList.remove('active'));
+            document.getElementById(`${tabId}Tab`).classList.add('active');
+        });
+    });
 
+    // Original image upload functionality
     uploadBtn.addEventListener('click', () => {
         imageUpload.click();
     });
@@ -30,31 +60,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 originalImage.src = imageDataUrl;
                 
                 try {
-                    // First analysis
-                    statusElement.textContent = "Performing first analysis...";
-                    const firstResult = await analyzeImageWithRetry(imageDataUrl, "Analyze this image in extreme detail. Focus on colors, objects, composition, lighting, textures, and any notable elements.");
-                    firstAnalysis.textContent = firstResult;
-                    
-                    // Second analysis
-                    statusElement.textContent = "Performing second analysis...";
-                    const secondResult = await analyzeImageWithRetry(imageDataUrl, "Describe this image as if you were trying to get someone to recreate it exactly. Include all visual details, artistic style, perspective, and technical aspects.");
-                    secondAnalysis.textContent = secondResult;
-                    
-                    // Combine the analyses into a detailed prompt
-                    statusElement.textContent = "Creating combined prompt...";
-                    const detailedPrompt = await combineAnalysesWithRetry(firstResult, secondResult);
-                    combinedPrompt.textContent = detailedPrompt;
-                    
-                    // Generate new image based on the detailed prompt
-                    statusElement.textContent = "Generating new image...";
-                    const generatedImageUrl = await generateImageWithRetry(detailedPrompt);
-                    generatedImage.src = generatedImageUrl;
-                    
-                    // Show results
-                    loadingIndicator.classList.add('hidden');
-                    resultsContainer.classList.remove('hidden');
-                    statusElement.textContent = "Complete! View the analysis and recreation below.";
-                    
+                    await processImage(imageDataUrl, {
+                        statusElement,
+                        firstAnalysisElement: firstAnalysis,
+                        secondAnalysisElement: secondAnalysis,
+                        combinedPromptElement: combinedPrompt,
+                        generatedImageElement: generatedImage,
+                        loadingIndicator,
+                        resultsContainer
+                    });
                 } catch (error) {
                     console.error("Error processing image:", error);
                     statusElement.textContent = "Error: " + error.message;
@@ -64,6 +78,249 @@ document.addEventListener('DOMContentLoaded', () => {
             reader.readAsDataURL(file);
         }
     });
+
+    // New screen capture functionality
+    let mediaStream = null;
+    let captureInterval = null;
+    let captureCount = 0;
+    
+    startCaptureBtn.addEventListener('click', async () => {
+        try {
+            const intervalSeconds = parseInt(captureIntervalInput.value);
+            if (isNaN(intervalSeconds) || intervalSeconds < 5) {
+                recorderStatus.textContent = "Please set an interval of at least 5 seconds.";
+                return;
+            }
+            
+            // Request screen capture permission
+            mediaStream = await navigator.mediaDevices.getDisplayMedia({
+                video: { 
+                    cursor: "always"
+                },
+                audio: false
+            });
+            
+            // Show preview of what's being captured
+            const videoTrack = mediaStream.getVideoTracks()[0];
+            const videoSettings = videoTrack.getSettings();
+            
+            // Create a video element to grab frames
+            const videoElement = document.createElement('video');
+            videoElement.srcObject = mediaStream;
+            videoElement.muted = true;
+            
+            // Wait for the video to load metadata
+            await new Promise(resolve => {
+                videoElement.onloadedmetadata = resolve;
+                videoElement.play();
+            });
+            
+            // Update UI
+            startCaptureBtn.classList.add('hidden');
+            stopCaptureBtn.classList.remove('hidden');
+            previewContainer.classList.remove('hidden');
+            recorderStatus.textContent = `Capturing every ${intervalSeconds} seconds. Started at ${new Date().toLocaleTimeString()}`;
+            
+            // Immediately grab the first frame
+            await captureAndProcessFrame(videoElement, mediaStream);
+            
+            // Set up interval for periodic captures
+            captureInterval = setInterval(() => {
+                captureAndProcessFrame(videoElement, mediaStream);
+            }, intervalSeconds * 1000);
+            
+            // Handle the stream ending (user cancels sharing)
+            mediaStream.getVideoTracks()[0].addEventListener('ended', () => {
+                stopCapture();
+            });
+            
+        } catch (error) {
+            console.error("Error starting screen capture:", error);
+            recorderStatus.textContent = "Error: " + error.message;
+        }
+    });
+    
+    stopCaptureBtn.addEventListener('click', () => {
+        stopCapture();
+    });
+    
+    function stopCapture() {
+        if (mediaStream) {
+            mediaStream.getTracks().forEach(track => track.stop());
+            mediaStream = null;
+        }
+        
+        if (captureInterval) {
+            clearInterval(captureInterval);
+            captureInterval = null;
+        }
+        
+        // Update UI
+        startCaptureBtn.classList.remove('hidden');
+        stopCaptureBtn.classList.add('hidden');
+        recorderStatus.textContent = `Capture stopped at ${new Date().toLocaleTimeString()}`;
+    }
+    
+    async function captureAndProcessFrame(videoElement, stream) {
+        try {
+            captureCount++;
+            recorderStatus.textContent = `Taking screenshot ${captureCount}...`;
+            
+            // Create canvas with the same dimensions as the video
+            const canvas = document.createElement('canvas');
+            canvas.width = videoElement.videoWidth;
+            canvas.height = videoElement.videoHeight;
+            
+            // Draw the current video frame to the canvas
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+            
+            // Convert to data URL
+            const imageDataUrl = canvas.toDataURL('image/png');
+            
+            // Update preview
+            capturePreview.src = imageDataUrl;
+            
+            // Process the captured image
+            captureLoadingIndicator.classList.remove('hidden');
+            
+            // Create elements for this capture
+            const captureItem = document.createElement('div');
+            captureItem.className = 'capture-item';
+            
+            const timeDiv = document.createElement('div');
+            timeDiv.className = 'capture-time';
+            timeDiv.textContent = `Capture ${captureCount} - ${new Date().toLocaleTimeString()}`;
+            
+            const imagesContainer = document.createElement('div');
+            imagesContainer.className = 'image-container';
+            
+            const originalBox = document.createElement('div');
+            originalBox.className = 'image-box';
+            const originalTitle = document.createElement('h4');
+            originalTitle.textContent = 'Original Capture';
+            const originalImg = document.createElement('img');
+            originalImg.src = imageDataUrl;
+            originalImg.alt = 'Original Capture';
+            originalBox.appendChild(originalTitle);
+            originalBox.appendChild(originalImg);
+            
+            const generatedBox = document.createElement('div');
+            generatedBox.className = 'image-box';
+            const generatedTitle = document.createElement('h4');
+            generatedTitle.textContent = 'AI Recreation';
+            const generatedImg = document.createElement('img');
+            generatedImg.alt = 'AI Generated Image';
+            generatedImg.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgZmlsbD0iI2YwZjBmMCIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LWZhbWlseT0iQXJpYWwiIGZvbnQtc2l6ZT0iMTQiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGFsaWdubWVudC1iYXNlbGluZT0ibWlkZGxlIiBmaWxsPSIjNjY2Ij5Qcm9jZXNzaW5nLi4uPC90ZXh0Pjwvc3ZnPg==';
+            generatedBox.appendChild(generatedTitle);
+            generatedBox.appendChild(generatedImg);
+            
+            imagesContainer.appendChild(originalBox);
+            imagesContainer.appendChild(generatedBox);
+            
+            const analysisSection = document.createElement('div');
+            analysisSection.className = 'analysis-section';
+            analysisSection.innerHTML = '<h4>Processing...</h4>';
+            
+            captureItem.appendChild(timeDiv);
+            captureItem.appendChild(imagesContainer);
+            captureItem.appendChild(analysisSection);
+            
+            // Add to history (insert at beginning)
+            if (captureItems.firstChild) {
+                captureItems.insertBefore(captureItem, captureItems.firstChild);
+            } else {
+                captureItems.appendChild(captureItem);
+            }
+            
+            // Process image through AI pipeline
+            const statusIndicator = document.createElement('p');
+            statusIndicator.textContent = "Processing...";
+            analysisSection.appendChild(statusIndicator);
+            
+            try {
+                // First analysis
+                statusIndicator.textContent = "Analyzing image...";
+                const firstResult = await analyzeImageWithRetry(imageDataUrl, "Analyze this image in extreme detail. Focus on colors, objects, composition, lighting, textures, and any notable elements.");
+                
+                // Second analysis
+                const secondResult = await analyzeImageWithRetry(imageDataUrl, "Describe this image as if you were trying to get someone to recreate it exactly. Include all visual details, artistic style, perspective, and technical aspects.");
+                
+                // Combine the analyses into a detailed prompt
+                statusIndicator.textContent = "Creating combined prompt...";
+                const detailedPrompt = await combineAnalysesWithRetry(firstResult, secondResult);
+                
+                // Generate new image based on the detailed prompt
+                statusIndicator.textContent = "Generating new image...";
+                const generatedImageUrl = await generateImageWithRetry(detailedPrompt);
+                
+                // Update the capture item with results
+                generatedImg.src = generatedImageUrl;
+                
+                analysisSection.innerHTML = `
+                    <h4>First Analysis:</h4>
+                    <p>${firstResult}</p>
+                    <h4>Second Analysis:</h4>
+                    <p>${secondResult}</p>
+                    <h4>Combined Recreation Prompt:</h4>
+                    <p>${detailedPrompt}</p>
+                `;
+                
+                recorderStatus.textContent = `Successfully processed capture ${captureCount}. Next capture in ${captureIntervalInput.value} seconds.`;
+                
+            } catch (error) {
+                console.error("Error processing captured frame:", error);
+                analysisSection.innerHTML = `<h4>Error:</h4><p>${error.message}</p>`;
+                recorderStatus.textContent = `Error processing capture ${captureCount}: ${error.message}`;
+            }
+            
+            captureLoadingIndicator.classList.add('hidden');
+            
+        } catch (error) {
+            console.error("Error capturing screen:", error);
+            recorderStatus.textContent = "Error capturing screen: " + error.message;
+            captureLoadingIndicator.classList.add('hidden');
+        }
+    }
+
+    // Common image processing function for both upload and capture
+    async function processImage(imageDataUrl, elements) {
+        try {
+            // First analysis
+            elements.statusElement.textContent = "Performing first analysis...";
+            const firstResult = await analyzeImageWithRetry(imageDataUrl, "Analyze this image in extreme detail. Focus on colors, objects, composition, lighting, textures, and any notable elements.");
+            elements.firstAnalysisElement.textContent = firstResult;
+            
+            // Second analysis
+            elements.statusElement.textContent = "Performing second analysis...";
+            const secondResult = await analyzeImageWithRetry(imageDataUrl, "Describe this image as if you were trying to get someone to recreate it exactly. Include all visual details, artistic style, perspective, and technical aspects.");
+            elements.secondAnalysisElement.textContent = secondResult;
+            
+            // Combine the analyses into a detailed prompt
+            elements.statusElement.textContent = "Creating combined prompt...";
+            const detailedPrompt = await combineAnalysesWithRetry(firstResult, secondResult);
+            elements.combinedPromptElement.textContent = detailedPrompt;
+            
+            // Generate new image based on the detailed prompt
+            elements.statusElement.textContent = "Generating new image...";
+            const generatedImageUrl = await generateImageWithRetry(detailedPrompt);
+            elements.generatedImageElement.src = generatedImageUrl;
+            
+            // Show results
+            elements.loadingIndicator.classList.add('hidden');
+            elements.resultsContainer.classList.remove('hidden');
+            elements.statusElement.textContent = "Complete! View the analysis and recreation below.";
+            
+            return {
+                firstAnalysis: firstResult,
+                secondAnalysis: secondResult,
+                combinedPrompt: detailedPrompt,
+                generatedImageUrl: generatedImageUrl
+            };
+        } catch (error) {
+            throw error;
+        }
+    }
 
     // Function to wait for a specified duration
     function wait(ms) {
@@ -85,11 +342,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     throw error;
                 }
                 
-                statusElement.textContent = `Error analyzing image. Retrying in 3 seconds... (Attempt ${retries}/${maxRetries})`;
-                
                 // Wait 3 seconds before retrying
                 await wait(3000);
-                statusElement.textContent = `Retrying analysis... (Attempt ${retries}/${maxRetries})`;
             }
         }
     }
@@ -136,11 +390,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     throw error;
                 }
                 
-                statusElement.textContent = `Error combining analyses. Retrying in 3 seconds... (Attempt ${retries}/${maxRetries})`;
-                
                 // Wait 3 seconds before retrying
                 await wait(3000);
-                statusElement.textContent = `Retrying combination... (Attempt ${retries}/${maxRetries})`;
             }
         }
     }
@@ -188,11 +439,8 @@ Based on these two descriptions, create a single, highly detailed prompt that wo
                     throw error;
                 }
                 
-                statusElement.textContent = `Error generating image. Retrying in 3 seconds... (Attempt ${retries}/${maxRetries})`;
-                
                 // Wait 3 seconds before retrying
                 await wait(3000);
-                statusElement.textContent = `Retrying image generation... (Attempt ${retries}/${maxRetries})`;
             }
         }
     }
