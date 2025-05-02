@@ -240,13 +240,102 @@
             100% { transform: rotate(360deg); }
         }
         
-        /* Crop Region Styles */
+        /* Improved crop region styles */
         .crop-controls {
             margin: 15px 0;
-            padding: 10px;
+            padding: 15px;
             background-color: #eef8ef;
             border-radius: 5px;
             border: 1px solid #ddd;
+        }
+        
+        .crop-preview-container {
+            position: relative;
+            margin: 15px 0;
+            border: 2px solid #ddd;
+            overflow: hidden;
+            background-color: #f8f8f8;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        
+        .crop-preview {
+            max-width: 100%;
+            max-height: 400px;
+            display: block;
+            margin: 0 auto;
+        }
+        
+        .crop-overlay {
+            position: absolute;
+            border: 3px dashed #4CAF50;
+            box-shadow: 0 0 0 2000px rgba(0, 0, 0, 0.4);
+            pointer-events: none;
+            z-index: 10;
+        }
+        
+        /* Larger, more visible crop handles/draggers */
+        .crop-handle {
+            width: 14px;
+            height: 14px;
+            background-color: #4CAF50;
+            border: 2px solid white;
+            position: absolute;
+            border-radius: 50%;
+            pointer-events: all;
+            cursor: pointer;
+            box-shadow: 0 0 3px rgba(0,0,0,0.5);
+            z-index: 20;
+        }
+        
+        .crop-handle.top-left { top: -8px; left: -8px; cursor: nw-resize; }
+        .crop-handle.top-right { top: -8px; right: -8px; cursor: ne-resize; }
+        .crop-handle.bottom-left { bottom: -8px; left: -8px; cursor: sw-resize; }
+        .crop-handle.bottom-right { bottom: -8px; right: -8px; cursor: se-resize; }
+        .crop-handle.top-center { top: -8px; left: 50%; margin-left: -8px; cursor: n-resize; }
+        .crop-handle.right-center { top: 50%; right: -8px; margin-top: -8px; cursor: e-resize; }
+        .crop-handle.bottom-center { bottom: -8px; left: 50%; margin-left: -8px; cursor: s-resize; }
+        .crop-handle.left-center { top: 50%; left: -8px; margin-top: -8px; cursor: w-resize; }
+        
+        .crop-area {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            cursor: move;
+            pointer-events: all;
+            background-color: rgba(255,255,255,0.1);
+        }
+        
+        /* Crop input fields with better layout */
+        .crop-dimensions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        
+        .crop-input {
+            display: flex;
+            align-items: center;
+        }
+        
+        .crop-input label {
+            margin-right: 5px;
+            font-weight: bold;
+        }
+        
+        .crop-input input {
+            width: 70px;
+            padding: 5px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+        }
+        
+        .help-text {
+            margin-top: 10px;
+            color: #666;
+            font-style: italic;
         }
         
         /* Updated toggle switch style */
@@ -300,60 +389,6 @@
         
         input:checked + .toggle-slider:before {
             transform: translateX(26px);
-        }
-        
-        .crop-preview-container {
-            position: relative;
-            margin: 15px 0;
-            border: 1px solid #ddd;
-            overflow: hidden;
-            background-color: #f8f8f8;
-        }
-        
-        .crop-preview {
-            max-width: 100%;
-            max-height: 300px;
-            display: block;
-            margin: 0 auto;
-        }
-        
-        .crop-overlay {
-            position: absolute;
-            border: 2px dashed #4CAF50;
-            box-shadow: 0 0 0 2000px rgba(0, 0, 0, 0.3);
-            pointer-events: none;
-            cursor: move;
-        }
-        
-        /* Crop draggers/handles */
-        .crop-handle {
-            width: 10px;
-            height: 10px;
-            background-color: #4CAF50;
-            border: 2px solid white;
-            position: absolute;
-            border-radius: 50%;
-            pointer-events: all;
-            cursor: pointer;
-        }
-        
-        .crop-handle.top-left { top: -6px; left: -6px; cursor: nw-resize; }
-        .crop-handle.top-right { top: -6px; right: -6px; cursor: ne-resize; }
-        .crop-handle.bottom-left { bottom: -6px; left: -6px; cursor: sw-resize; }
-        .crop-handle.bottom-right { bottom: -6px; right: -6px; cursor: se-resize; }
-        .crop-handle.top-center { top: -6px; left: 50%; margin-left: -6px; cursor: n-resize; }
-        .crop-handle.right-center { top: 50%; right: -6px; margin-top: -6px; cursor: e-resize; }
-        .crop-handle.bottom-center { bottom: -6px; left: 50%; margin-left: -6px; cursor: s-resize; }
-        .crop-handle.left-center { top: 50%; left: -6px; margin-top: -6px; cursor: w-resize; }
-        
-        .crop-area {
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            cursor: move;
-            pointer-events: all;
         }
     </style>
 </head>
