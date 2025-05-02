@@ -70,6 +70,8 @@ document.addEventListener('DOMContentLoaded', () => {
         height: 300
     };
     let isCapturing = false;
+    let cropPreviewImg = null; // Will hold a preview of the cropped region
+    let lastCaptureTime = 0;
     
     // Set up crop toggle
     cropToggle.addEventListener('change', () => {
@@ -157,26 +159,40 @@ document.addEventListener('DOMContentLoaded', () => {
                 };
             });
             
+            // Add a real-time cropped preview
+            cropPreviewImg = document.createElement('img');
+            cropPreviewImg.className = 'crop-preview-cropped';
+            cropPreviewImg.style.maxWidth = '100%';
+            cropPreviewImg.style.maxHeight = '200px';
+            cropPreviewImg.style.border = '1px solid #ccc';
+            cropPreviewImg.style.margin = '15px 0';
+            cropPreviewImg.alt = 'Cropped Region Preview';
+            
+            // Create label for the cropped preview
+            const cropPreviewLabel = document.createElement('h4');
+            cropPreviewLabel.textContent = 'Cropped Region Preview';
+            
+            // Add to crop preview container
+            if (document.getElementById('cropSettings')) {
+                document.getElementById('cropSettings').appendChild(cropPreviewLabel);
+                document.getElementById('cropSettings').appendChild(cropPreviewImg);
+            }
+            
             // Update UI
             previewContainer.classList.remove('hidden');
             recorderStatus.textContent = `Screen selected. Ready to start periodic capture.`;
             
             // Take a single screenshot for preview
-            const canvas = document.createElement('canvas');
-            canvas.width = videoElement.videoWidth;
-            canvas.height = videoElement.videoHeight;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
-            capturePreview.src = canvas.toDataURL('image/png');
+            await updateFullScreenPreview(true);
             
             // If crop is enabled, show the crop preview
             if (isCropEnabled) {
                 cropPreviewContainer.classList.remove('hidden');
-                updateFullScreenPreview();
                 
                 // Ensure crop overlay is visible and positioned correctly
                 setTimeout(() => {
                     updateCropOverlayPosition();
+                    updateCroppedRegionPreview();
                 }, 300); // Small delay to ensure image is loaded
             }
             
@@ -263,22 +279,39 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     
     // Improved crop preview logic
-    function updateFullScreenPreview() {
+    function updateFullScreenPreview(updateCropped = false) {
         if (!mediaStream || !videoElement) return;
         
         const canvas = document.createElement('canvas');
         canvas.width = streamDimensions.width;
         canvas.height = streamDimensions.height;
         const ctx = canvas.getContext('2d');
-        ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
         
-        fullScreenPreview.src = canvas.toDataURL('image/png');
+        try {
+            ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+            fullScreenPreview.src = canvas.toDataURL('image/png');
+            
+            // Also update the cropped region preview if requested
+            if (updateCropped && isCropEnabled) {
+                updateCroppedRegionPreview();
+            }
+        } catch (err) {
+            console.error("Error drawing to canvas:", err);
+        }
+        
         fullScreenPreview.onload = () => {
             updateCropOverlayPosition();
         };
         
         if (mediaStream) {
-            setTimeout(updateFullScreenPreview, 500); // Update every 500ms
+            // Update less frequently to reduce CPU usage
+            const now = Date.now();
+            if (now - lastCaptureTime > 250 || updateCropped) { // Update at most every 250ms
+                updateCroppedRegionPreview();
+                lastCaptureTime = now;
+            }
+            
+            setTimeout(() => updateFullScreenPreview(), 100); // Update the full preview more frequently
         }
     }
     
@@ -320,10 +353,41 @@ document.addEventListener('DOMContentLoaded', () => {
         updateCropOverlayPosition();
     }
     
+    // Create a new function to update just the cropped region preview
+    function updateCroppedRegionPreview() {
+        if (!videoElement || !isCropEnabled || !cropPreviewImg) return;
+        
+        // Get current crop values directly
+        const x = parseInt(cropX.value) || 0;
+        const y = parseInt(cropY.value) || 0;
+        const width = parseInt(cropWidth.value) || 400;
+        const height = parseInt(cropHeight.value) || 300;
+        
+        // Create a canvas for the cropped region
+        const cropCanvas = document.createElement('canvas');
+        cropCanvas.width = width;
+        cropCanvas.height = height;
+        const ctx = cropCanvas.getContext('2d');
+        
+        try {
+            // Draw only the cropped region from the video to the canvas
+            ctx.drawImage(
+                videoElement,
+                x, y, width, height,     // Source coordinates and dimensions (from the video)
+                0, 0, width, height      // Destination coordinates and dimensions (on our canvas)
+            );
+            cropPreviewImg.src = cropCanvas.toDataURL('image/png');
+        } catch (err) {
+            console.error("Error creating crop preview:", err);
+            cropPreviewImg.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgZmlsbD0iI2YwZjBmMCIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LWZhbWlseT0iQXJpYWwiIGZvbnQtc2l6ZT0iMTQiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGFsaWdubWVudC1iYXNlbGluZT0ibWlkZGxlIiBmaWxsPSIjNjY2Ij5FcnJvcjwvdGV4dD48L3N2Zz4=';
+        }
+    }
+    
     // Update input fields when they change manually
     [cropX, cropY, cropWidth, cropHeight].forEach(input => {
         input.addEventListener('input', () => {
             updateCropOverlayPosition();
+            updateCroppedRegionPreview();
         });
     });
     
@@ -359,6 +423,9 @@ document.addEventListener('DOMContentLoaded', () => {
         // Update UI
         updateCropInputs();
         updateCropOverlayPosition();
+        
+        // Update the cropped region preview in real-time
+        updateCroppedRegionPreview();
     }
     
     // Improved resize handling
@@ -499,6 +566,9 @@ document.addEventListener('DOMContentLoaded', () => {
         // Update UI
         updateCropInputs();
         updateCropOverlayPosition();
+        
+        // Update the cropped region preview in real-time
+        updateCroppedRegionPreview();
     }
     
     // Make crop overlay draggable
@@ -752,7 +822,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const ctx = canvas.getContext('2d');
                 
                 try {
-                    // Draw the cropped region from the video element
+                    // Draw the cropped region directly from the video element with proper dimensions
                     ctx.drawImage(
                         videoElement,
                         x, y, width, height,  // Source coordinates and dimensions
