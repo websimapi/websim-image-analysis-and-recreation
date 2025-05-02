@@ -32,7 +32,7 @@
         .recorder-section {
             background-color: #f0f8ff;
         }
-        .upload-btn, .record-btn, .stop-btn {
+        .upload-btn, .record-btn, .stop-btn, .view-toggle-btn {
             background-color: #4CAF50;
             color: white;
             padding: 10px 20px;
@@ -42,9 +42,18 @@
             font-size: 16px;
             margin-top: 10px;
             margin-right: 10px;
+            transition: all 0.3s ease;
+        }
+        .upload-btn:hover, .record-btn:hover, .view-toggle-btn:hover {
+            background-color: #3e8e41;
+            transform: translateY(-2px);
         }
         .stop-btn {
             background-color: #f44336;
+        }
+        .stop-btn:hover {
+            background-color: #d32f2f;
+            transform: translateY(-2px);
         }
         .image-container {
             display: flex;
@@ -62,6 +71,12 @@
             max-height: 300px;
             border-radius: 5px;
             box-shadow: 0 0 5px rgba(0,0,0,0.2);
+            cursor: pointer;
+            transition: transform 0.3s ease;
+        }
+        .image-box img:hover {
+            transform: scale(1.03);
+            box-shadow: 0 0 10px rgba(0,0,0,0.3);
         }
         .analysis-section {
             margin-top: 20px;
@@ -93,6 +108,10 @@
             cursor: pointer;
             border-radius: 5px 5px 0 0;
             margin-right: 5px;
+            transition: background-color 0.3s ease;
+        }
+        .tab:hover {
+            background-color: #ddd;
         }
         .tab.active {
             background-color: #fff;
@@ -114,20 +133,111 @@
             margin-top: 30px;
         }
         .capture-item {
-            display: flex;
             margin-bottom: 20px;
-            padding: 15px;
             border: 1px solid #ddd;
             border-radius: 5px;
+            overflow: hidden;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            transition: box-shadow 0.3s ease;
+        }
+        .capture-item:hover {
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+        .capture-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px;
+            background-color: #f5f5f5;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        .capture-header:hover {
+            background-color: #e9e9e9;
+        }
+        .capture-content {
+            padding: 0 15px 15px 15px;
         }
         .capture-time {
             font-weight: bold;
-            margin-bottom: 10px;
+        }
+        .view-actions {
+            display: flex;
+            gap: 10px;
+        }
+        .view-toggle-btn {
+            padding: 5px 10px;
+            font-size: 14px;
+            background-color: #607d8b;
+        }
+        .view-toggle-btn.active {
+            background-color: #455a64;
+            font-weight: bold;
         }
         #captureInterval {
             width: 80px;
             padding: 8px;
             margin-right: 10px;
+        }
+        
+        /* Modal Image Viewer */
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.9);
+            overflow: auto;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal-content {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 80%;
+            max-height: 90vh;
+        }
+        .modal-image {
+            max-width: 100%;
+            max-height: 80vh;
+            object-fit: contain;
+            border: 2px solid white;
+        }
+        .modal-caption {
+            margin-top: 15px;
+            color: white;
+            text-align: center;
+            font-size: 18px;
+        }
+        .modal-close {
+            position: absolute;
+            top: -40px;
+            right: 0;
+            color: #f1f1f1;
+            font-size: 40px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        
+        /* Loading Spinner */
+        .spinner {
+            width: 40px;
+            height: 40px;
+            margin: 10px auto;
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            border-radius: 50%;
+            border-top: 4px solid #4CAF50;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
         }
     </style>
 </head>
@@ -151,17 +261,18 @@
             
             <div id="loadingIndicator" class="loading hidden">
                 <p>Analyzing and processing your image... This may take a moment.</p>
+                <div class="spinner"></div>
             </div>
             
             <div id="resultsContainer" class="hidden">
                 <div class="image-container">
                     <div class="image-box">
                         <h3>Original Image</h3>
-                        <img id="originalImage" src="" alt="Original image">
+                        <img id="originalImage" src="" alt="Original image" class="zoomable-image">
                     </div>
                     <div class="image-box">
                         <h3>AI Recreation</h3>
-                        <img id="generatedImage" src="" alt="AI generated image">
+                        <img id="generatedImage" src="" alt="AI generated image" class="zoomable-image">
                     </div>
                 </div>
                 
@@ -200,12 +311,18 @@
                 
                 <div id="previewContainer" class="hidden">
                     <h3>Preview</h3>
-                    <img id="capturePreview" src="" alt="Screen Capture Preview" style="max-width: 100%; max-height: 200px;">
+                    <img id="capturePreview" src="" alt="Screen Capture Preview" class="zoomable-image" style="max-width: 100%; max-height: 200px;">
                 </div>
             </div>
             
             <div id="captureLoadingIndicator" class="loading hidden">
                 <p>Processing the latest capture... This may take a moment.</p>
+                <div class="spinner"></div>
+            </div>
+            
+            <div class="view-actions" style="margin: 20px 0 10px 0;">
+                <button id="viewAllSimple" class="view-toggle-btn active">View All Simple</button>
+                <button id="viewAllDetailed" class="view-toggle-btn">View All Detailed</button>
             </div>
             
             <div id="captureHistory" class="capture-history">
@@ -214,9 +331,17 @@
             </div>
         </div>
     </div>
+    
+    <!-- Image Modal Viewer -->
+    <div id="imageModal" class="modal">
+        <div class="modal-content">
+            <span class="modal-close">&times;</span>
+            <img id="modalImage" class="modal-image" src="">
+            <div id="modalCaption" class="modal-caption"></div>
+        </div>
+    </div>
 
     <script src="script.js"></script>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
 </body>
 </html>
-

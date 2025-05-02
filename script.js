@@ -21,6 +21,102 @@ document.addEventListener('DOMContentLoaded', () => {
     const captureLoadingIndicator = document.getElementById('captureLoadingIndicator');
     const captureItems = document.getElementById('captureItems');
     
+    // View toggle buttons
+    const viewAllSimpleBtn = document.getElementById('viewAllSimple');
+    const viewAllDetailedBtn = document.getElementById('viewAllDetailed');
+    
+    // Image modal elements
+    const imageModal = document.getElementById('imageModal');
+    const modalImage = document.getElementById('modalImage');
+    const modalCaption = document.getElementById('modalCaption');
+    const modalClose = document.querySelector('.modal-close');
+    
+    // Global view state
+    let currentViewMode = 'simple'; // 'simple' or 'detailed'
+    
+    // Set up event listeners for view toggle buttons
+    viewAllSimpleBtn.addEventListener('click', () => {
+        setViewMode('simple');
+        viewAllSimpleBtn.classList.add('active');
+        viewAllDetailedBtn.classList.remove('active');
+    });
+    
+    viewAllDetailedBtn.addEventListener('click', () => {
+        setViewMode('detailed');
+        viewAllDetailedBtn.classList.add('active');
+        viewAllSimpleBtn.classList.remove('active');
+    });
+    
+    // Function to set view mode for all captures
+    function setViewMode(mode) {
+        currentViewMode = mode;
+        document.querySelectorAll('.capture-item').forEach(item => {
+            const headerEl = item.querySelector('.capture-header');
+            const contentEl = item.querySelector('.capture-content');
+            const analysisEl = item.querySelector('.analysis-section');
+            
+            if (mode === 'simple') {
+                // In simple mode, show just the header and images, hide analysis
+                if (analysisEl) analysisEl.classList.add('hidden');
+                
+                // Make sure the content is visible
+                contentEl.style.display = 'block';
+                
+                // Update any individual toggle buttons
+                const toggleBtns = item.querySelectorAll('.item-view-toggle');
+                toggleBtns.forEach(btn => {
+                    if (btn.dataset.view === 'simple') {
+                        btn.classList.add('active');
+                    } else {
+                        btn.classList.remove('active');
+                    }
+                });
+            } else {
+                // In detailed mode, show everything
+                if (analysisEl) analysisEl.classList.remove('hidden');
+                
+                // Update any individual toggle buttons
+                const toggleBtns = item.querySelectorAll('.item-view-toggle');
+                toggleBtns.forEach(btn => {
+                    if (btn.dataset.view === 'detailed') {
+                        btn.classList.add('active');
+                    } else {
+                        btn.classList.remove('active');
+                    }
+                });
+            }
+        });
+    }
+    
+    // Image modal functions
+    function openModal(imgSrc, caption) {
+        modalImage.src = imgSrc;
+        modalCaption.textContent = caption || '';
+        imageModal.style.display = 'flex';
+    }
+    
+    function closeModal() {
+        imageModal.style.display = 'none';
+    }
+    
+    // Close modal when clicking the X
+    modalClose.addEventListener('click', closeModal);
+    
+    // Close modal when clicking outside the image
+    imageModal.addEventListener('click', (e) => {
+        if (e.target === imageModal) {
+            closeModal();
+        }
+    });
+    
+    // Set up click listeners for all zoomable images
+    document.addEventListener('click', (e) => {
+        if (e.target.classList.contains('zoomable-image')) {
+            const caption = e.target.alt || 'Image';
+            openModal(e.target.src, caption);
+        }
+    });
+    
     // Tab navigation
     const tabs = document.querySelectorAll('.tab');
     const tabContents = document.querySelectorAll('.tab-content');
@@ -58,6 +154,7 @@ document.addEventListener('DOMContentLoaded', () => {
             reader.onload = async (e) => {
                 const imageDataUrl = e.target.result;
                 originalImage.src = imageDataUrl;
+                originalImage.classList.add('zoomable-image');
                 
                 try {
                     await processImage(imageDataUrl, {
@@ -69,6 +166,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         loadingIndicator,
                         resultsContainer
                     });
+                    
+                    // Ensure the generated image is zoomable
+                    generatedImage.classList.add('zoomable-image');
                 } catch (error) {
                     console.error("Error processing image:", error);
                     statusElement.textContent = "Error: " + error.message;
@@ -188,9 +288,22 @@ document.addEventListener('DOMContentLoaded', () => {
             const captureItem = document.createElement('div');
             captureItem.className = 'capture-item';
             
-            const timeDiv = document.createElement('div');
-            timeDiv.className = 'capture-time';
-            timeDiv.textContent = `Capture ${captureCount} - ${new Date().toLocaleTimeString()}`;
+            const captureTimestamp = new Date().toLocaleTimeString();
+            
+            // Create header element - always visible
+            const headerEl = document.createElement('div');
+            headerEl.className = 'capture-header';
+            headerEl.innerHTML = `
+                <div class="capture-time">Capture ${captureCount} - ${captureTimestamp}</div>
+                <div class="header-actions">
+                    <button class="view-toggle-btn item-view-toggle ${currentViewMode === 'simple' ? 'active' : ''}" data-view="simple">Simple</button>
+                    <button class="view-toggle-btn item-view-toggle ${currentViewMode === 'detailed' ? 'active' : ''}" data-view="detailed">Detailed</button>
+                </div>
+            `;
+            
+            // Create content container
+            const contentEl = document.createElement('div');
+            contentEl.className = 'capture-content';
             
             const imagesContainer = document.createElement('div');
             imagesContainer.className = 'image-container';
@@ -201,7 +314,8 @@ document.addEventListener('DOMContentLoaded', () => {
             originalTitle.textContent = 'Original Capture';
             const originalImg = document.createElement('img');
             originalImg.src = imageDataUrl;
-            originalImg.alt = 'Original Capture';
+            originalImg.alt = `Original Capture ${captureCount}`;
+            originalImg.className = 'zoomable-image';
             originalBox.appendChild(originalTitle);
             originalBox.appendChild(originalImg);
             
@@ -210,7 +324,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const generatedTitle = document.createElement('h4');
             generatedTitle.textContent = 'AI Recreation';
             const generatedImg = document.createElement('img');
-            generatedImg.alt = 'AI Generated Image';
+            generatedImg.alt = `AI Generated Image ${captureCount}`;
+            generatedImg.className = 'zoomable-image';
             generatedImg.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgZmlsbD0iI2YwZjBmMCIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LWZhbWlseT0iQXJpYWwiIGZvbnQtc2l6ZT0iMTQiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGFsaWdubWVudC1iYXNlbGluZT0ibWlkZGxlIiBmaWxsPSIjNjY2Ij5Qcm9jZXNzaW5nLi4uPC90ZXh0Pjwvc3ZnPg==';
             generatedBox.appendChild(generatedTitle);
             generatedBox.appendChild(generatedImg);
@@ -220,11 +335,16 @@ document.addEventListener('DOMContentLoaded', () => {
             
             const analysisSection = document.createElement('div');
             analysisSection.className = 'analysis-section';
-            analysisSection.innerHTML = '<h4>Processing...</h4>';
+            if (currentViewMode === 'simple') {
+                analysisSection.classList.add('hidden');
+            }
+            analysisSection.innerHTML = '<div class="spinner"></div><h4>Processing...</h4>';
             
-            captureItem.appendChild(timeDiv);
-            captureItem.appendChild(imagesContainer);
-            captureItem.appendChild(analysisSection);
+            contentEl.appendChild(imagesContainer);
+            contentEl.appendChild(analysisSection);
+            
+            captureItem.appendChild(headerEl);
+            captureItem.appendChild(contentEl);
             
             // Add to history (insert at beginning)
             if (captureItems.firstChild) {
@@ -232,6 +352,31 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 captureItems.appendChild(captureItem);
             }
+            
+            // Add toggle functionality to this item
+            const simpleBtn = captureItem.querySelector('[data-view="simple"]');
+            const detailedBtn = captureItem.querySelector('[data-view="detailed"]');
+            
+            simpleBtn.addEventListener('click', () => {
+                simpleBtn.classList.add('active');
+                detailedBtn.classList.remove('active');
+                analysisSection.classList.add('hidden');
+            });
+            
+            detailedBtn.addEventListener('click', () => {
+                simpleBtn.classList.remove('active');
+                detailedBtn.classList.add('active');
+                analysisSection.classList.remove('hidden');
+            });
+            
+            // Add click functionality to the header to toggle content
+            headerEl.addEventListener('click', (e) => {
+                // Don't toggle if clicking on the buttons
+                if (e.target.tagName === 'BUTTON') return;
+                
+                const isVisible = contentEl.style.display !== 'none';
+                contentEl.style.display = isVisible ? 'none' : 'block';
+            });
             
             // Process image through AI pipeline
             const statusIndicator = document.createElement('p');
