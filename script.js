@@ -1,5 +1,5 @@
 document.addEventListener('DOMContentLoaded', () => {
-    // Original image upload elements
+    // Original elements
     const imageUpload = document.getElementById('imageUpload');
     const uploadBtn = document.getElementById('uploadBtn');
     const originalImage = document.getElementById('originalImage');
@@ -31,8 +31,81 @@ document.addEventListener('DOMContentLoaded', () => {
     const modalCaption = document.getElementById('modalCaption');
     const modalClose = document.querySelector('.modal-close');
     
+    // New crop region elements
+    const cropToggle = document.getElementById('cropToggle');
+    const cropSettings = document.getElementById('cropSettings');
+    const cropX = document.getElementById('cropX');
+    const cropY = document.getElementById('cropY');
+    const cropWidth = document.getElementById('cropWidth');
+    const cropHeight = document.getElementById('cropHeight');
+    const cropPreviewContainer = document.getElementById('cropPreviewContainer');
+    const fullScreenPreview = document.getElementById('fullScreenPreview');
+    const cropOverlay = document.getElementById('cropOverlay');
+    
     // Global view state
     let currentViewMode = 'simple'; // 'simple' or 'detailed'
+    let isCropEnabled = false;
+    let videoElement = null;
+    let streamDimensions = { width: 0, height: 0 };
+    
+    // Set up crop toggle
+    cropToggle.addEventListener('change', () => {
+        isCropEnabled = cropToggle.checked;
+        if (isCropEnabled) {
+            cropSettings.classList.remove('hidden');
+            if (mediaStream) {
+                cropPreviewContainer.classList.remove('hidden');
+                updateCropPreview();
+            }
+        } else {
+            cropSettings.classList.add('hidden');
+            cropPreviewContainer.classList.add('hidden');
+        }
+    });
+    
+    // Update crop overlay when inputs change
+    [cropX, cropY, cropWidth, cropHeight].forEach(input => {
+        input.addEventListener('input', updateCropPreview);
+    });
+    
+    function updateCropPreview() {
+        if (!mediaStream || !isCropEnabled) return;
+        
+        const x = parseInt(cropX.value) || 0;
+        const y = parseInt(cropY.value) || 0;
+        const width = parseInt(cropWidth.value) || 400;
+        const height = parseInt(cropHeight.value) || 300;
+        
+        // Calculate preview scale factor
+        const previewWidth = fullScreenPreview.width;
+        const scaleX = previewWidth / streamDimensions.width;
+        const previewHeight = fullScreenPreview.height;
+        const scaleY = previewHeight / streamDimensions.height;
+        
+        // Apply to overlay
+        cropOverlay.style.left = `${x * scaleX}px`;
+        cropOverlay.style.top = `${y * scaleY}px`;
+        cropOverlay.style.width = `${width * scaleX}px`;
+        cropOverlay.style.height = `${height * scaleY}px`;
+    }
+    
+    // Function to regularly update the preview
+    function updateFullScreenPreview() {
+        if (!mediaStream || !videoElement) return;
+        
+        const canvas = document.createElement('canvas');
+        canvas.width = streamDimensions.width;
+        canvas.height = streamDimensions.height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+        
+        fullScreenPreview.src = canvas.toDataURL('image/png');
+        updateCropPreview();
+        
+        if (mediaStream) {
+            setTimeout(updateFullScreenPreview, 500); // Update every 500ms
+        }
+    }
     
     // Set up event listeners for view toggle buttons
     viewAllSimpleBtn.addEventListener('click', () => {
@@ -204,15 +277,30 @@ document.addEventListener('DOMContentLoaded', () => {
             const videoTrack = mediaStream.getVideoTracks()[0];
             const videoSettings = videoTrack.getSettings();
             
+            // Store the dimensions of the stream
+            streamDimensions = {
+                width: videoSettings.width || 1280,
+                height: videoSettings.height || 720
+            };
+            
+            // Update crop inputs with default values based on stream dimensions
+            if (cropWidth.value === "400" && cropHeight.value === "300") {
+                // Only update if user hasn't changed them
+                cropWidth.value = Math.min(400, streamDimensions.width);
+                cropHeight.value = Math.min(300, streamDimensions.height);
+            }
+            
             // Create a video element to grab frames
-            const videoElement = document.createElement('video');
+            videoElement = document.createElement('video');
             videoElement.srcObject = mediaStream;
             videoElement.muted = true;
             
             // Wait for the video to load metadata
             await new Promise(resolve => {
-                videoElement.onloadedmetadata = resolve;
-                videoElement.play();
+                videoElement.onloadedmetadata = () => {
+                    videoElement.play();
+                    resolve();
+                };
             });
             
             // Update UI
@@ -221,12 +309,18 @@ document.addEventListener('DOMContentLoaded', () => {
             previewContainer.classList.remove('hidden');
             recorderStatus.textContent = `Capturing every ${intervalSeconds} seconds. Started at ${new Date().toLocaleTimeString()}`;
             
+            // If crop is enabled, show the crop preview
+            if (isCropEnabled) {
+                cropPreviewContainer.classList.remove('hidden');
+                updateFullScreenPreview();
+            }
+            
             // Immediately grab the first frame
-            await captureAndProcessFrame(videoElement, mediaStream);
+            await captureAndProcessFrame();
             
             // Set up interval for periodic captures
             captureInterval = setInterval(() => {
-                captureAndProcessFrame(videoElement, mediaStream);
+                captureAndProcessFrame();
             }, intervalSeconds * 1000);
             
             // Handle the stream ending (user cancels sharing)
@@ -259,24 +353,53 @@ document.addEventListener('DOMContentLoaded', () => {
         startCaptureBtn.classList.remove('hidden');
         stopCaptureBtn.classList.add('hidden');
         recorderStatus.textContent = `Capture stopped at ${new Date().toLocaleTimeString()}`;
+        cropPreviewContainer.classList.add('hidden');
+        videoElement = null;
     }
     
-    async function captureAndProcessFrame(videoElement, stream) {
+    async function captureAndProcessFrame() {
         try {
+            if (!videoElement || !mediaStream) {
+                recorderStatus.textContent = "Error: Video stream not available";
+                return;
+            }
+            
             captureCount++;
             recorderStatus.textContent = `Taking screenshot ${captureCount}...`;
             
             // Create canvas with the same dimensions as the video
             const canvas = document.createElement('canvas');
-            canvas.width = videoElement.videoWidth;
-            canvas.height = videoElement.videoHeight;
             
-            // Draw the current video frame to the canvas
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+            // If crop is enabled, only capture the crop region
+            let imageDataUrl;
+            let cropInfo = null;
             
-            // Convert to data URL
-            const imageDataUrl = canvas.toDataURL('image/png');
+            if (isCropEnabled) {
+                const x = parseInt(cropX.value) || 0;
+                const y = parseInt(cropY.value) || 0;
+                const width = parseInt(cropWidth.value) || 400;
+                const height = parseInt(cropHeight.value) || 300;
+                
+                // Store crop info for display
+                cropInfo = { x, y, width, height };
+                
+                // Crop the image
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(videoElement, x, y, width, height, 0, 0, width, height);
+                
+                imageDataUrl = canvas.toDataURL('image/png');
+            } else {
+                // Capture the full screen
+                canvas.width = videoElement.videoWidth;
+                canvas.height = videoElement.videoHeight;
+                
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+                
+                imageDataUrl = canvas.toDataURL('image/png');
+            }
             
             // Update preview
             capturePreview.src = imageDataUrl;
@@ -293,8 +416,15 @@ document.addEventListener('DOMContentLoaded', () => {
             // Create header element - always visible
             const headerEl = document.createElement('div');
             headerEl.className = 'capture-header';
+            
+            // Add crop info to header if applicable
+            let cropInfoText = '';
+            if (cropInfo) {
+                cropInfoText = ` (Cropped: ${cropInfo.x},${cropInfo.y} ${cropInfo.width}x${cropInfo.height})`;
+            }
+            
             headerEl.innerHTML = `
-                <div class="capture-time">Capture ${captureCount} - ${captureTimestamp}</div>
+                <div class="capture-time">Capture ${captureCount} - ${captureTimestamp}${cropInfoText}</div>
                 <div class="header-actions">
                     <button class="view-toggle-btn item-view-toggle ${currentViewMode === 'simple' ? 'active' : ''}" data-view="simple">Simple</button>
                     <button class="view-toggle-btn item-view-toggle ${currentViewMode === 'detailed' ? 'active' : ''}" data-view="detailed">Detailed</button>

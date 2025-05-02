@@ -239,6 +239,113 @@
             0% { transform: rotate(0deg); }
             100% { transform: rotate(360deg); }
         }
+        
+        /* Crop Region Styles */
+        .crop-controls {
+            margin: 15px 0;
+            padding: 10px;
+            background-color: #eef8ef;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+        }
+        
+        .crop-toggle {
+            display: flex;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        
+        .crop-toggle-switch {
+            position: relative;
+            display: inline-block;
+            width: 50px;
+            height: 24px;
+            margin-right: 10px;
+        }
+        
+        .crop-toggle-switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #ccc;
+            transition: .4s;
+            border-radius: 24px;
+        }
+        
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 16px;
+            width: 16px;
+            left: 4px;
+            bottom: 4px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+        
+        input:checked + .slider {
+            background-color: #4CAF50;
+        }
+        
+        input:checked + .slider:before {
+            transform: translateX(26px);
+        }
+        
+        .crop-dimensions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        
+        .crop-input {
+            display: flex;
+            align-items: center;
+        }
+        
+        .crop-input label {
+            margin-right: 5px;
+            font-size: 14px;
+        }
+        
+        .crop-input input {
+            width: 60px;
+            padding: 5px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        
+        .crop-preview-container {
+            position: relative;
+            margin: 15px 0;
+            border: 1px solid #ddd;
+            overflow: hidden;
+            background-color: #f8f8f8;
+        }
+        
+        .crop-preview {
+            max-width: 100%;
+            max-height: 300px;
+            display: block;
+            margin: 0 auto;
+        }
+        
+        .crop-overlay {
+            position: absolute;
+            border: 2px dashed #4CAF50;
+            box-shadow: 0 0 0 2000px rgba(0, 0, 0, 0.3);
+            pointer-events: none;
+        }
     </style>
 </head>
 <body>
@@ -302,11 +409,48 @@
                         <input type="number" id="captureInterval" min="5" value="30">
                         <span>seconds</span>
                     </div>
+                    
+                    <!-- Add crop region controls -->
+                    <div class="crop-controls">
+                        <div class="crop-toggle">
+                            <label class="crop-toggle-switch">
+                                <input type="checkbox" id="cropToggle">
+                                <span class="slider"></span>
+                            </label>
+                            <span>Enable Crop Region</span>
+                        </div>
+                        <div id="cropSettings" class="hidden">
+                            <div class="crop-dimensions">
+                                <div class="crop-input">
+                                    <label for="cropX">X:</label>
+                                    <input type="number" id="cropX" min="0" value="0">
+                                </div>
+                                <div class="crop-input">
+                                    <label for="cropY">Y:</label>
+                                    <input type="number" id="cropY" min="0" value="0">
+                                </div>
+                                <div class="crop-input">
+                                    <label for="cropWidth">Width:</label>
+                                    <input type="number" id="cropWidth" min="50" value="400">
+                                </div>
+                                <div class="crop-input">
+                                    <label for="cropHeight">Height:</label>
+                                    <input type="number" id="cropHeight" min="50" value="300">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
                     <div style="margin-top: 15px;">
                         <button class="record-btn" id="startCaptureBtn">Start Capture</button>
                         <button class="stop-btn hidden" id="stopCaptureBtn">Stop Capture</button>
                     </div>
                     <p id="recorderStatus"></p>
+                </div>
+                
+                <div id="cropPreviewContainer" class="crop-preview-container hidden">
+                    <img id="fullScreenPreview" class="crop-preview" src="" alt="Screen Preview">
+                    <div id="cropOverlay" class="crop-overlay"></div>
                 </div>
                 
                 <div id="previewContainer" class="hidden">
