@@ -32,22 +32,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 try {
                     // First analysis
                     statusElement.textContent = "Performing first analysis...";
-                    const firstResult = await analyzeImage(imageDataUrl, "Analyze this image in extreme detail. Focus on colors, objects, composition, lighting, textures, and any notable elements.");
+                    const firstResult = await analyzeImageWithRetry(imageDataUrl, "Analyze this image in extreme detail. Focus on colors, objects, composition, lighting, textures, and any notable elements.");
                     firstAnalysis.textContent = firstResult;
                     
                     // Second analysis
                     statusElement.textContent = "Performing second analysis...";
-                    const secondResult = await analyzeImage(imageDataUrl, "Describe this image as if you were trying to get someone to recreate it exactly. Include all visual details, artistic style, perspective, and technical aspects.");
+                    const secondResult = await analyzeImageWithRetry(imageDataUrl, "Describe this image as if you were trying to get someone to recreate it exactly. Include all visual details, artistic style, perspective, and technical aspects.");
                     secondAnalysis.textContent = secondResult;
                     
                     // Combine the analyses into a detailed prompt
                     statusElement.textContent = "Creating combined prompt...";
-                    const detailedPrompt = await combineAnalyses(firstResult, secondResult);
+                    const detailedPrompt = await combineAnalysesWithRetry(firstResult, secondResult);
                     combinedPrompt.textContent = detailedPrompt;
                     
                     // Generate new image based on the detailed prompt
                     statusElement.textContent = "Generating new image...";
-                    const generatedImageUrl = await generateImage(detailedPrompt);
+                    const generatedImageUrl = await generateImageWithRetry(detailedPrompt);
                     generatedImage.src = generatedImageUrl;
                     
                     // Show results
@@ -65,7 +65,36 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Function to analyze the image using LLM
+    // Function to wait for a specified duration
+    function wait(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    // Function to analyze the image using LLM with retry
+    async function analyzeImageWithRetry(imageDataUrl, promptText, maxRetries = 3) {
+        let retries = 0;
+        
+        while (retries <= maxRetries) {
+            try {
+                return await analyzeImage(imageDataUrl, promptText);
+            } catch (error) {
+                retries++;
+                console.log(`Analysis attempt ${retries} failed. ${retries <= maxRetries ? "Retrying in 3 seconds..." : "Max retries reached."}`);
+                
+                if (retries > maxRetries) {
+                    throw error;
+                }
+                
+                statusElement.textContent = `Error analyzing image. Retrying in 3 seconds... (Attempt ${retries}/${maxRetries})`;
+                
+                // Wait 3 seconds before retrying
+                await wait(3000);
+                statusElement.textContent = `Retrying analysis... (Attempt ${retries}/${maxRetries})`;
+            }
+        }
+    }
+
+    // Original analyzeImage function
     async function analyzeImage(imageDataUrl, promptText) {
         try {
             const completion = await websim.chat.completions.create({
@@ -92,7 +121,31 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    // Function to combine the analyses into a detailed prompt
+    // Function to combine the analyses with retry
+    async function combineAnalysesWithRetry(firstAnalysis, secondAnalysis, maxRetries = 3) {
+        let retries = 0;
+        
+        while (retries <= maxRetries) {
+            try {
+                return await combineAnalyses(firstAnalysis, secondAnalysis);
+            } catch (error) {
+                retries++;
+                console.log(`Combine attempt ${retries} failed. ${retries <= maxRetries ? "Retrying in 3 seconds..." : "Max retries reached."}`);
+                
+                if (retries > maxRetries) {
+                    throw error;
+                }
+                
+                statusElement.textContent = `Error combining analyses. Retrying in 3 seconds... (Attempt ${retries}/${maxRetries})`;
+                
+                // Wait 3 seconds before retrying
+                await wait(3000);
+                statusElement.textContent = `Retrying combination... (Attempt ${retries}/${maxRetries})`;
+            }
+        }
+    }
+
+    // Original combineAnalyses function
     async function combineAnalyses(firstAnalysis, secondAnalysis) {
         try {
             const completion = await websim.chat.completions.create({
@@ -120,7 +173,31 @@ Based on these two descriptions, create a single, highly detailed prompt that wo
         }
     }
 
-    // Function to generate a new image based on the prompt
+    // Function to generate image with retry
+    async function generateImageWithRetry(prompt, maxRetries = 3) {
+        let retries = 0;
+        
+        while (retries <= maxRetries) {
+            try {
+                return await generateImage(prompt);
+            } catch (error) {
+                retries++;
+                console.log(`Generation attempt ${retries} failed. ${retries <= maxRetries ? "Retrying in 3 seconds..." : "Max retries reached."}`);
+                
+                if (retries > maxRetries) {
+                    throw error;
+                }
+                
+                statusElement.textContent = `Error generating image. Retrying in 3 seconds... (Attempt ${retries}/${maxRetries})`;
+                
+                // Wait 3 seconds before retrying
+                await wait(3000);
+                statusElement.textContent = `Retrying image generation... (Attempt ${retries}/${maxRetries})`;
+            }
+        }
+    }
+
+    // Original generateImage function
     async function generateImage(prompt) {
         try {
             const result = await websim.imageGen({
@@ -134,4 +211,3 @@ Based on these two descriptions, create a single, highly detailed prompt that wo
         }
     }
 });
-
