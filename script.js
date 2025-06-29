@@ -151,6 +151,17 @@ const FutureGenerator = ({ selectedImage }) => {
             
             // Step 1: Analyze the base image
             setLoadingText("Analyzing original image...");
+            
+            // Fetch the image and convert it to a base64 data URL
+            const imageResponse = await fetch(selectedImage.imageUrl);
+            const imageBlob = await imageResponse.blob();
+            const reader = new FileReader();
+            const imageDataUrl = await new Promise((resolve, reject) => {
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = reject;
+                reader.readAsDataURL(imageBlob);
+            });
+
             const descriptionCompletion = await websim.chat.completions.create({
                 messages: [
                     {
@@ -161,7 +172,7 @@ const FutureGenerator = ({ selectedImage }) => {
                         role: "user",
                         content: [
                             { type: "text", text: "Describe this image in detail." },
-                            { type: "image_url", image_url: { url: selectedImage.imageUrl } }
+                            { type: "image_url", image_url: { url: imageDataUrl } }
                         ]
                     }
                 ]
