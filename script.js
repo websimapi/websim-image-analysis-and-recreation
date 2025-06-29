@@ -155,7 +155,7 @@ const FutureGenerator = ({ selectedImage }) => {
                 messages: [
                     {
                         role: "system",
-                        content: "You are an expert at describing images in vivid detail. Focus on objects, composition, colors, lighting, and overall mood."
+                        content: "You are an expert at describing images in vivid detail. Focus on objects, composition, colors, lighting, and overall mood. Keep your description concise and under 200 words."
                     },
                     {
                         role: "user",
