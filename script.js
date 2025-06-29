@@ -185,11 +185,11 @@ const FutureGenerator = ({ selectedImage }) => {
                  messages: [
                     {
                         role: "system",
-                        content: "You are a speculative historian and futurist. Given a description of a scene, you will describe how it would realistically or fantastically change after a specific amount of time has passed. Consider decay, growth, technological advancement, geological changes, or cosmic events, depending on the timescale. Be creative and detailed."
+                        content: "You are an AI expert in visual transformation over time. Your task is to rewrite an image description to reflect the passage of a specified amount of time. You must only output the new, detailed image description. Do NOT include any conversational text, introductions, or explanations like 'Here is the new description...'. The output should be a direct, high-quality prompt for an AI image generator."
                     },
                     {
                         role: "user",
-                        content: `The current scene is: "${baseDescription}". How would this scene look after ${timeJump}? Write a new, detailed description of the transformed scene suitable for an AI image generator.`
+                        content: `The original image description is: '${baseDescription}'. Evolve this scene by ${timeJump}. Describe the new scene in detail, focusing on how the original elements have naturally changed (e.g., decay, growth, erosion, technological evolution). Start with the core elements of the original description and build upon them with the changes.`
                     }
                 ]
             });
